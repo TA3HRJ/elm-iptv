@@ -4,6 +4,7 @@ import io.github.ta3hrj.elm.core.Channel
 import io.github.ta3hrj.elm.core.EpgChannelRef
 import io.github.ta3hrj.elm.core.EpgImporter
 import io.github.ta3hrj.elm.core.EpgProgramme
+import io.github.ta3hrj.elm.core.SearchText
 import io.github.ta3hrj.elm.core.Episode
 import io.github.ta3hrj.elm.core.M3uParser
 import io.github.ta3hrj.elm.core.M3uVod
@@ -230,6 +231,24 @@ class Guide private constructor(
 
     /** The first programme that starts after [at]. */
     fun next(streamUrl: String, at: Long): EpgProgramme? = programmes(streamUrl).firstOrNull { it.start > at }
+
+    /** The same guide with every time moved by [ms] (a guide in another time zone). */
+    fun shifted(ms: Long): Guide =
+        if (ms == 0L) this else Guide(links, byKey.mapValues { (_, list) -> list.map { it.copy(start = it.start + ms, stop = it.stop + ms) } })
+
+    /**
+     * Programmes of [streams] whose title contains [query] (case and Turkish letters ignored) that end after
+     * [from], soonest first: the stream address with each.
+     */
+    fun search(streams: List<String>, query: String, from: Long, limit: Int = 100): List<Pair<String, EpgProgramme>> {
+        val q = SearchText.normalize(query)
+        if (q.isEmpty()) return emptyList()
+        return streams.asSequence()
+            .flatMap { url -> programmes(url).asSequence().filter { it.stop > from && SearchText.normalize(it.title).contains(q) }.map { url to it } }
+            .sortedBy { it.second.start }
+            .take(limit)
+            .toList()
+    }
 
     /** Index of the last programme starting at or before [at] (binary search on the sorted list). */
     private fun indexAt(list: List<EpgProgramme>, at: Long): Int {

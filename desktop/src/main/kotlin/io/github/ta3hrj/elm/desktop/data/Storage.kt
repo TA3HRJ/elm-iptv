@@ -29,6 +29,8 @@ data class SavedPlaylist(
     val guideUrl: String = "",
     /** Xtream live format: "ts" or "m3u8". */
     val liveFormat: String = "ts",
+    /** Moves the guide's times, for providers whose guide is in another time zone (±12 h, 30 min steps). */
+    val guideShiftMinutes: Int = 0,
 ) {
     val isXtream: Boolean get() = type == TYPE_XTREAM
 
@@ -56,13 +58,29 @@ data class DesktopSettings(
     val hardwareDecoding: Boolean = true,
     /** Hide categories that look like adult content. */
     val hideAdult: Boolean = true,
+    /** How the picture fills the player: "fit", "fill" (cropped to the window) or "stretch". */
+    val pictureMode: String = "fit",
+    /** Sound later (+) or earlier (−) than the picture, in milliseconds, for every channel (lip sync). */
+    val audioDelayMs: Int = 0,
+    /** "Are you still there?" after this many hours without a key or the mouse; 0 = never. */
+    val idleHours: Int = 4,
+    /** Channel order in categories and "All channels": "list" (as the playlist has it), "number" or "name". */
+    val channelSort: String = SORT_LIST,
+    /** Category order: "list" or "name". */
+    val groupSort: String = SORT_LIST,
     /** Ask the update server once a day whether a newer version is out. */
     val checkUpdates: Boolean = true,
     val updateCheckedAt: Long = 0,
     /** "Later" on the new-version notice: that version is not shown again for a few days. */
     val updatePostponedVersion: String = "",
     val updatePostponedAt: Long = 0,
-)
+) {
+    companion object {
+        const val SORT_LIST = "list"
+        const val SORT_NUMBER = "number"
+        const val SORT_NAME = "name"
+    }
+}
 
 /** Everything the user chose, in one small file. Channel lists and the guide are caches beside it. */
 @Serializable
@@ -75,7 +93,14 @@ data class AppData(
     val recent: Map<Long, List<String>> = emptyMap(),
     /** Film / episode address → position in milliseconds, to continue where it stopped. */
     val resume: Map<String, Long> = emptyMap(),
+    /** Playlist id → stream addresses of channels the user hid. */
+    val hiddenChannels: Map<Long, List<String>> = emptyMap(),
+    /** Playlist id → categories the user hid. */
+    val hiddenGroups: Map<Long, List<String>> = emptyMap(),
 ) {
+    fun hiddenChannelsOf(playlistId: Long): List<String> = hiddenChannels[playlistId].orEmpty()
+    fun hiddenGroupsOf(playlistId: Long): List<String> = hiddenGroups[playlistId].orEmpty()
+
     fun favoritesOf(playlistId: Long): List<String> = favorites[playlistId].orEmpty()
     fun recentOf(playlistId: Long): List<String> = recent[playlistId].orEmpty()
 }
@@ -127,6 +152,20 @@ class Storage(val dir: File) {
         cacheDir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
     }
 
+    /** Unexpected errors, newest last; only on this computer, for the user to send if they want to. */
+    val errorLog: File = File(dir, "errors.txt")
+
+    /** Adds [text] to [errorLog], keeping about the last [ERROR_LOG_MAX] bytes. */
+    @Synchronized
+    fun logError(text: String, now: Long = System.currentTimeMillis()) {
+        runCatching {
+            val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date(now))
+            val old = if (errorLog.isFile) errorLog.readText() else ""
+            val next = (old + "---- $stamp\n" + text.trimEnd() + "\n").takeLast(ERROR_LOG_MAX)
+            writeAtomically(errorLog, next.toByteArray())
+        }
+    }
+
     fun clearCaches() {
         cacheDir.listFiles()?.forEach { it.deleteRecursively() }
     }
@@ -156,6 +195,8 @@ class Storage(val dir: File) {
     }
 
     companion object {
+        const val ERROR_LOG_MAX = 64 * 1024
+
         val json = Json {
             ignoreUnknownKeys = true
             encodeDefaults = true

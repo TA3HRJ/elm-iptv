@@ -48,12 +48,36 @@ class VideoPlayer(
     private val onAction: (PlayerAction) -> Unit,
     private val onFinished: () -> Unit,
     private val onFailed: () -> Unit,
+    /** Any key or mouse use on the video (for "Are you still there?"). */
+    private val onInput: () -> Unit = {},
 ) {
+    /** Applied to every stream when it starts playing (VLC resets them per stream). */
+    var audioDelayMs: Int = 0
+        set(value) {
+            field = value
+            runCatching { player.audio().setDelay(value * 1000L) }
+        }
+    var rate: Float = 1f
+        set(value) {
+            field = value
+            runCatching { player.controls().setRate(value) }
+        }
+    var pictureMode: PictureMode = PictureMode.FIT
+        set(value) {
+            field = value
+            applyPicture()
+        }
+
     var status by mutableStateOf(PlayerStatus())
         private set
 
     val component: EmbeddedMediaPlayerComponent = object : EmbeddedMediaPlayerComponent(factory, null, null, InputEvents.DISABLE_NATIVE, null) {
-        override fun playing(mediaPlayer: MediaPlayer) = ui { status = status.copy(playing = true, error = null, buffering = 100f) }
+        override fun playing(mediaPlayer: MediaPlayer) = ui {
+            status = status.copy(playing = true, error = null, buffering = 100f)
+            audioDelayMs = audioDelayMs
+            if (rate != 1f) rate = rate
+            applyPicture()
+        }
         override fun paused(mediaPlayer: MediaPlayer) = ui { status = status.copy(playing = false) }
         override fun stopped(mediaPlayer: MediaPlayer) = ui { status = status.copy(playing = false) }
         override fun buffering(mediaPlayer: MediaPlayer, newCache: Float) = ui { status = status.copy(buffering = newCache) }
@@ -66,17 +90,42 @@ class VideoPlayer(
         }
 
         override fun mouseClicked(e: MouseEvent) {
+            onInput()
             if (e.clickCount == 2) onAction(PlayerAction.TOGGLE_FULLSCREEN)
         }
 
+        override fun mouseMoved(e: MouseEvent) = onInput()
+
         override fun mouseWheelMoved(e: MouseWheelEvent) {
+            onInput()
             onAction(if (e.wheelRotation < 0) PlayerAction.VOLUME_UP else PlayerAction.VOLUME_DOWN)
         }
 
         override fun keyPressed(e: KeyEvent) {
+            onInput()
             PlayerKeys.action(e.keyCode, e.modifiersEx)?.let(onAction)
         }
+    }.also { c ->
+        // Fill and stretch follow the window's shape.
+        c.addComponentListener(object : java.awt.event.ComponentAdapter() {
+            override fun componentResized(e: java.awt.event.ComponentEvent) = applyPicture()
+        })
     }
+
+    private fun applyPicture() {
+        val w = component.width
+        val h = component.height
+        runCatching {
+            val video = player.video()
+            when (pictureMode) {
+                PictureMode.FIT -> { video.setCropGeometry(null); video.setAspectRatio(null) }
+                PictureMode.FILL -> { video.setAspectRatio(null); if (w > 0 && h > 0) video.setCropGeometry("$w:$h") }
+                PictureMode.STRETCH -> { video.setCropGeometry(null); if (w > 0 && h > 0) video.setAspectRatio("$w:$h") }
+            }
+        }
+    }
+
+    fun pause() = player.controls().setPause(true)
 
     private val player get() = component.mediaPlayer()
 

@@ -72,6 +72,41 @@ object VlcOptions {
     }
 }
 
+/** How the picture fills the player window. */
+enum class PictureMode(val key: String) {
+    FIT("fit"), FILL("fill"), STRETCH("stretch");
+
+    companion object {
+        fun of(key: String): PictureMode = entries.firstOrNull { it.key == key } ?: FIT
+    }
+}
+
+/** The film / episode speeds offered, as on the TV. */
+val PLAYBACK_SPEEDS = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+
+/** Sound delay limits and step in milliseconds, as on the TV. */
+const val AUDIO_DELAY_MAX_MS = 500
+const val AUDIO_DELAY_STEP_MS = 50
+
+/** "+150 ms", "−50 ms" or "0 ms". */
+fun audioDelayLabel(ms: Int): String = when {
+    ms > 0 -> "+$ms ms"
+    ms < 0 -> "−${-ms} ms"
+    else -> "0 ms"
+}
+
+/**
+ * "Are you still there?": asks after [idleMs] without a key or the mouse while something plays (0 = never),
+ * then gives [answerMs] to answer before the stream stops.
+ */
+class IdleWatch(private val idleMs: Long, val answerMs: Long = 120_000L) {
+    fun shouldAsk(lastInputAt: Long, now: Long, playing: Boolean): Boolean =
+        idleMs > 0 && playing && now - lastInputAt >= idleMs
+
+    /** Whole seconds left to answer a question asked at [askedAt]; 0 = time is up. */
+    fun secondsLeft(askedAt: Long, now: Long): Int = ((answerMs - (now - askedAt)).coerceAtLeast(0) / 1000).toInt()
+}
+
 /** "1:02:03" or "2:03". */
 fun formatTime(ms: Long): String {
     val total = (ms.coerceAtLeast(0) / 1000)

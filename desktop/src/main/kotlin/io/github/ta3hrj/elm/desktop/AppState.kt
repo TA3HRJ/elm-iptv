@@ -167,7 +167,7 @@ class AppState(
                 val c = catalog.content(p, refresh)
                 content = c
                 busy = tx("Rehber yükleniyor…", "Loading the guide…")
-                guide = runCatching { catalog.guide(p, c, refresh) }.getOrElse {
+                guide = runCatching { catalog.guide(p, c, refresh).shifted(p.guideShiftMinutes * 60_000L) }.getOrElse {
                     message = tx("Rehber indirilemedi: ", "Guide download failed: ") + it.message
                     Guide.EMPTY
                 }
@@ -203,15 +203,50 @@ class AppState(
 
     // ---- Channels ----
 
-    /** Live channels the user may see (adult categories hidden when the setting says so). */
+    /** Live channels the user may see: adult categories (when the setting says so) and what they hid are left out. */
     fun visibleChannels(): List<Channel> {
         val live = content?.live.orEmpty()
-        return if (settings.hideAdult) live.filter { !AdultContent.isAdultCategory(it.group) } else live
+        val p = playlist?.id ?: 0
+        return visible(live, data.hiddenChannelsOf(p).toSet(), data.hiddenGroupsOf(p).toSet(), settings.hideAdult)
     }
 
     fun groups(): List<ChannelGroup> {
-        val categories = visibleChannels().map { it.group }.distinct().map { ChannelGroup.Category(it) }
-        return listOf(ChannelGroup.Favorites(), ChannelGroup.Recent(), ChannelGroup.All()) + categories
+        val names = sortGroups(visibleChannels().map { it.group }.distinct(), settings.groupSort)
+        return listOf(ChannelGroup.Favorites(), ChannelGroup.Recent(), ChannelGroup.All()) + names.map { ChannelGroup.Category(it) }
+    }
+
+    /** Categories and "All channels" in the chosen order; favorites and recent keep their own. */
+    private fun sorted(channels: List<Channel>): List<Channel> = sortChannels(channels, settings.channelSort)
+
+    // ---- Hiding ----
+
+    fun hideChannel(channel: Channel) = editHidden(channels = { it + channel.streamUrl })
+    fun showChannel(streamUrl: String) = editHidden(channels = { it - streamUrl })
+    fun hideGroup(name: String) = editHidden(groups = { it + name })
+    fun showGroup(name: String) = editHidden(groups = { it - name })
+
+    /** Hidden channels of the active playlist that are still in it (name and address). */
+    fun hiddenChannels(): List<Channel> {
+        val hidden = data.hiddenChannelsOf(playlist?.id ?: 0).toSet()
+        return content?.live.orEmpty().filter { it.streamUrl in hidden }
+    }
+
+    fun hiddenGroups(): List<String> = data.hiddenGroupsOf(playlist?.id ?: 0)
+
+    private fun editHidden(channels: (List<String>) -> List<String> = { it }, groups: (List<String>) -> List<String> = { it }) {
+        val p = playlist?.id ?: return
+        update { d ->
+            d.copy(
+                hiddenChannels = d.hiddenChannels + (p to channels(d.hiddenChannelsOf(p)).distinct()),
+                hiddenGroups = d.hiddenGroups + (p to groups(d.hiddenGroupsOf(p)).distinct()),
+            )
+        }
+    }
+
+    /** Programmes whose title contains [query] on the channels the user may see, from now on and still running. */
+    fun searchProgrammes(query: String, now: Long): List<Pair<Channel, EpgProgramme>> {
+        val channels = visibleChannels().associateBy { it.streamUrl }
+        return guide.search(channels.keys.toList(), query, now).mapNotNull { (url, p) -> channels[url]?.let { it to p } }
     }
 
     fun channels(group: ChannelGroup, query: String = ""): List<Channel> {
@@ -220,8 +255,8 @@ class AppState(
         val list = when (group) {
             is ChannelGroup.Favorites -> byUrl(visible, data.favoritesOf(p))
             is ChannelGroup.Recent -> byUrl(visible, data.recentOf(p))
-            is ChannelGroup.All -> visible
-            is ChannelGroup.Category -> visible.filter { it.group == group.name }
+            is ChannelGroup.All -> sorted(visible)
+            is ChannelGroup.Category -> sorted(visible.filter { it.group == group.name })
         }
         return filter(list, query) { it.name }
     }
@@ -346,6 +381,15 @@ class AppState(
         updateSettings { it.copy(updatePostponedVersion = version, updatePostponedAt = System.currentTimeMillis()) }
     }
 
+    fun openErrorLog() {
+        val file = storage.errorLog
+        if (!file.isFile) {
+            message = tx("Kayıtlı hata yok.", "No errors recorded.")
+            return
+        }
+        runCatching { java.awt.Desktop.getDesktop().open(file) }.onFailure { message = file.path }
+    }
+
     fun openReleasePage() {
         runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(Updates.RELEASES_URL)) }
             .onFailure { message = Updates.RELEASES_URL }
@@ -381,6 +425,28 @@ class AppState(
 
     companion object {
         const val RECENT_MAX = 30
+
+        /** Names in alphabetical order, Turkish letters in their place. */
+        val NAME_ORDER: Comparator<String> = java.text.Collator.getInstance(java.util.Locale.forLanguageTag("tr")).let { c ->
+            Comparator { a, b -> c.compare(a, b) }
+        }
+
+        /** [live] without hidden channels, hidden categories and (when [hideAdult]) adult categories. */
+        fun visible(live: List<Channel>, hiddenChannels: Set<String>, hiddenGroups: Set<String>, hideAdult: Boolean): List<Channel> =
+            live.filter {
+                it.streamUrl !in hiddenChannels && it.group !in hiddenGroups &&
+                    !(hideAdult && AdultContent.isAdultCategory(it.group))
+            }
+
+        fun sortChannels(channels: List<Channel>, sort: String): List<Channel> = when (sort) {
+            DesktopSettings.SORT_NAME -> channels.sortedWith(compareBy(NAME_ORDER) { it.name })
+            // Channels without a number go after the numbered ones, in list order.
+            DesktopSettings.SORT_NUMBER -> channels.sortedBy { it.number ?: Int.MAX_VALUE }
+            else -> channels
+        }
+
+        fun sortGroups(names: List<String>, sort: String): List<String> =
+            if (sort == DesktopSettings.SORT_NAME) names.sortedWith(NAME_ORDER) else names
         const val RESUME_MAX = 500
 
         /** Case- and accent-free search, the same as on the TV ("cocuk" finds "ÇOCUK"). */

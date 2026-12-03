@@ -48,6 +48,7 @@ import io.github.ta3hrj.elm.core.VodKind
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.desktop.AppState
 import io.github.ta3hrj.elm.desktop.appVersion
+import io.github.ta3hrj.elm.desktop.data.DesktopSettings
 import io.github.ta3hrj.elm.desktop.data.SavedPlaylist
 import io.github.ta3hrj.elm.desktop.player.Vlc
 
@@ -69,7 +70,7 @@ fun SearchScreen(state: AppState) {
             value = query,
             onValueChange = { query = it },
             singleLine = true,
-            placeholder = { Text(tx("Kanal, film veya dizi ara…", "Search channels, films or series…")) },
+            placeholder = { Text(tx("Kanal, program, film veya dizi ara…", "Search channels, programmes, films or series…")) },
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(12.dp))
@@ -80,7 +81,10 @@ fun SearchScreen(state: AppState) {
         val channels = AppState.filter(state.visibleChannels(), query) { it.name }.take(100)
         val movies = AppState.filter(state.movies.orEmpty(), query) { it.name }.take(60)
         val series = AppState.filter(state.series.orEmpty(), query) { it.name }.take(60)
-        if (channels.isEmpty() && movies.isEmpty() && series.isEmpty()) {
+        val now = rememberNow()
+        // Programme titles from three letters on: shorter matches nearly everything.
+        val programmes = if (query.trim().length >= 3) state.searchProgrammes(query, now) else emptyList()
+        if (channels.isEmpty() && movies.isEmpty() && series.isEmpty() && programmes.isEmpty()) {
             EmptyNote(tx("Sonuç yok.", "No results."))
             return@Column
         }
@@ -92,6 +96,23 @@ fun SearchScreen(state: AppState) {
                     Spacer(Modifier.width(12.dp))
                     Text(c.name, modifier = Modifier.weight(1f))
                     Text(c.group, color = Muted, style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            if (programmes.isNotEmpty()) item { Section(tx("Programlar", "Programmes")) }
+            items(programmes, key = { (c, p) -> "p" + c.streamUrl + p.start }) { (c, p) ->
+                val onAir = p.start <= now
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
+                        .then(if (onAir) Modifier.clickable { state.playChannel(c, listOf(c)) } else Modifier)
+                        .padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (onAir) tx("● Şimdi", "● Now") else java.text.SimpleDateFormat("dd.MM HH:mm").format(java.util.Date(p.start)),
+                        color = if (onAir) Accent else Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp),
+                    )
+                    Text(p.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(c.name, color = Muted, style = MaterialTheme.typography.labelSmall)
                 }
             }
             for ((title, list) in listOf(tx("Filmler", "Films") to movies, tx("Diziler", "Series") to series)) {
@@ -170,7 +191,7 @@ fun PlaylistsScreen(state: AppState, welcome: Boolean) {
 @Composable
 private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit, onCancel: () -> Unit) {
     var p by remember { mutableStateOf(initial) }
-    var advanced by remember { mutableStateOf(initial.userAgent != null || initial.guideUrl.isNotBlank()) }
+    var advanced by remember { mutableStateOf(initial.userAgent != null || initial.guideUrl.isNotBlank() || initial.guideShiftMinutes != 0) }
     Column(Modifier.fillMaxSize().padding(20.dp).verticalScroll(rememberScrollState()).widthIn(max = 640.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(if (initial.id == 0L) tx("Liste ekle", "Add a playlist") else tx("Listeyi düzenle", "Edit the playlist"), style = MaterialTheme.typography.headlineSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,6 +222,16 @@ private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit
         if (advanced) {
             OutlinedTextField(p.guideUrl, { p = p.copy(guideUrl = it) }, label = { Text(tx("Rehber (XMLTV) adresi — boş: listenin kendi rehberi", "Guide (XMLTV) address — empty: the playlist's own")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(p.userAgent.orEmpty(), { p = p.copy(userAgent = it.ifBlank { null }) }, label = { Text("User-Agent") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(tx("Rehber saat kaydırma:", "Guide time shift:"))
+                OutlinedButton(onClick = { p = p.copy(guideShiftMinutes = (p.guideShiftMinutes - 30).coerceAtLeast(-720)) }) { Text("−30 dk") }
+                Text(shiftLabel(p.guideShiftMinutes), modifier = Modifier.widthIn(min = 72.dp))
+                OutlinedButton(onClick = { p = p.copy(guideShiftMinutes = (p.guideShiftMinutes + 30).coerceAtMost(720)) }) { Text("+30 dk") }
+            }
+            Text(
+                tx("Programlar yanlış saatte görünüyorsa (rehber başka bir saat diliminde).", "When programmes show at the wrong time (a guide in another time zone)."),
+                style = MaterialTheme.typography.bodySmall, color = Muted,
+            )
         }
         val valid = p.name.isNotBlank() && if (p.isXtream) p.server.isNotBlank() && p.username.isNotBlank() && p.password.isNotBlank() else p.url.isNotBlank()
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -208,6 +239,14 @@ private fun PlaylistForm(initial: SavedPlaylist, onSave: (SavedPlaylist) -> Unit
             OutlinedButton(onClick = onCancel) { Text(tx("Vazgeç", "Cancel")) }
         }
     }
+}
+
+/** "0", "+1:30", "−2:00". */
+fun shiftLabel(minutes: Int): String {
+    if (minutes == 0) return "0"
+    val sign = if (minutes > 0) "+" else "−"
+    val m = kotlin.math.abs(minutes)
+    return "$sign${m / 60}:%02d".format(m % 60)
 }
 
 private fun chooseFile(): String? {
@@ -237,6 +276,25 @@ fun SettingsScreen(state: AppState) {
         }
         Setting(tx("Yetişkin kategorilerini gizle", "Hide adult categories")) {
             Switch(checked = s.hideAdult, onCheckedChange = { v -> state.updateSettings { it.copy(hideAdult = v) } })
+        }
+        Setting(tx("Kanal sırası", "Channel order"), tx("Kategorilerde ve tüm kanallarda; favoriler kendi sırasında kalır.", "In categories and all channels; favorites keep their own order.")) {
+            for ((value, label) in listOf(DesktopSettings.SORT_LIST to tx("Liste sırası", "As listed"), DesktopSettings.SORT_NUMBER to tx("Numara", "Number"), DesktopSettings.SORT_NAME to tx("Ad", "Name"))) {
+                FilterChip(selected = s.channelSort == value, onClick = { state.updateSettings { it.copy(channelSort = value) } }, label = { Text(label) })
+            }
+        }
+        Setting(tx("Kategori sırası", "Category order")) {
+            for ((value, label) in listOf(DesktopSettings.SORT_LIST to tx("Liste sırası", "As listed"), DesktopSettings.SORT_NAME to tx("Ad", "Name"))) {
+                FilterChip(selected = s.groupSort == value, onClick = { state.updateSettings { it.copy(groupSort = value) } }, label = { Text(label) })
+            }
+        }
+        HiddenSetting(state)
+        Setting(
+            tx("\"Orada mısınız?\"", "\"Are you still there?\""),
+            tx("Bu kadar süre klavyeye veya fareye dokunulmazsa sorulur; cevap gelmezse yayın durur.", "Asked after this long without the keyboard or mouse; with no answer the stream stops."),
+        ) {
+            for ((hours, label) in listOf(0 to tx("Kapalı", "Off"), 2 to tx("2 sa", "2 h"), 4 to tx("4 sa", "4 h"), 6 to tx("6 sa", "6 h"))) {
+                FilterChip(selected = s.idleHours == hours, onClick = { state.updateSettings { it.copy(idleHours = hours) } }, label = { Text(label) })
+            }
         }
         Setting(tx("Önbellek", "Cache"), tx("Listeler, rehber ve resimler yeniden indirilir.", "Playlists, guide and pictures are downloaded again.")) {
             OutlinedButton(onClick = { state.clearCaches() }) { Text(tx("Temizle", "Clear")) }
@@ -279,8 +337,44 @@ fun SettingsScreen(state: AppState) {
                 }
             }
         }
+        Setting(
+            tx("Hata günlüğü", "Error log"),
+            tx("Beklenmedik hatalar yalnızca bu bilgisayarda saklanır; bildirmek isterseniz dosyayı gönderebilirsiniz.", "Unexpected errors are kept on this computer only; send the file if you want to report one."),
+        ) {
+            OutlinedButton(onClick = { state.openErrorLog() }) { Text(tx("Hata günlüğünü aç", "Open the error log")) }
+        }
         Setting(tx("Hakkında", "About")) {
             Text("ELM IPTV $appVersion  ·  VLC ${Vlc.version ?: "—"}  ·  errhan@hotmail.com", color = Muted)
+        }
+    }
+}
+
+/** Hidden channels and categories of the active playlist, each with a button to show it again. */
+@Composable
+private fun HiddenSetting(state: AppState) {
+    val channels = state.hiddenChannels()
+    val groups = state.hiddenGroups()
+    Column {
+        Text(tx("Gizlenenler", "Hidden"), style = MaterialTheme.typography.titleMedium)
+        Text(
+            tx("Kanal veya kategoriye sağ tıklayıp gizleyebilirsiniz; buradan geri açılır.", "Right-click a channel or category to hide it; show it again here."),
+            style = MaterialTheme.typography.bodySmall, color = Muted,
+        )
+        Spacer(Modifier.height(6.dp))
+        if (channels.isEmpty() && groups.isEmpty()) Text(tx("Gizlenen yok.", "Nothing hidden."), color = Muted)
+        for (g in groups) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(tx("Kategori: ", "Category: ") + g, modifier = Modifier.widthIn(max = 480.dp))
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { state.showGroup(g) }) { Text(tx("Göster", "Show")) }
+            }
+        }
+        for (c in channels) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(c.name, modifier = Modifier.widthIn(max = 480.dp))
+                Spacer(Modifier.width(8.dp))
+                TextButton(onClick = { state.showChannel(c.streamUrl) }) { Text(tx("Göster", "Show")) }
+            }
         }
     }
 }

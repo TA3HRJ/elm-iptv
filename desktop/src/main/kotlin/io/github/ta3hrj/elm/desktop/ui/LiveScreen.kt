@@ -90,9 +90,16 @@ fun LiveScreen(state: AppState) {
             LazyColumn(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 items(groups, key = { it.key }) { g ->
                     val count = if (g is ChannelGroup.Category) null else state.channels(g).size
-                    GroupRow(g.title, count, selected = g.key == group?.key) {
-                        selectedKey = g.key
-                        query = ""
+                    val row = @Composable {
+                        GroupRow(g.title, count, selected = g.key == group?.key) {
+                            selectedKey = g.key
+                            query = ""
+                        }
+                    }
+                    if (g is ChannelGroup.Category) {
+                        ContextMenuArea(items = { listOf(ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.hideGroup(g.name) }) }) { row() }
+                    } else {
+                        row()
                     }
                 }
             }
@@ -157,6 +164,7 @@ private fun ChannelRow(state: AppState, channel: Channel, now: Long, onPlay: () 
         listOfNotNull(
             ContextMenuItem(if (favorite) tx("Favorilerden çıkar", "Remove from favorites") else tx("Favorilere ekle", "Add to favorites")) { state.toggleFavorite(channel) },
             if (hasArchive) ContextMenuItem(tx("Kanal arşivi", "Channel archive"), onArchive) else null,
+            ContextMenuItem(tx("Kanalı gizle", "Hide the channel")) { state.hideChannel(channel) },
         )
     }) {
         Row(

@@ -222,8 +222,10 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   (Geri veya "‹ kategori" ile dönülür). Canlı yayında görüntüye dokunmak ekran düğmelerini açar: geri, önceki
   kanal, kanal listesi, seçenekler, ▲ ▼ kanal, 10 sn geri/ileri ve duraklat (4 sn dokunulmazsa kaybolur, duraklatınca
   kalır). Yukarı/aşağı kaydırma kanal değiştirir, sola/sağa kaydırma sarar, basılı tutmak veya çift dokunmak
-  menüdür. Film ve bölümlerde oynatıcının kendi düğmelerinin üstünde geri ve seçenekler düğmesi vardır. TV'de
-  hiçbir şey değişmez. Kanal sırası ▲ ▼ düğmeleriyle değiştirilir. Arayüz kumanda öncelikli kaldı; bazı ekranlar telefonda sıkışık görünebilir.
+  menüdür. Film ve bölümlerde oynatıcının kendi düğmelerinin üstünde geri ve seçenekler düğmesi vardır.
+  Oynatıcıdaki kanal listesinde ‹ › kategori değiştirir, listenin yanındaki boşluğa dokunmak listeyi kapatır.
+  Oynarken ana ekran tuşuna basılırsa yayın küçük pencerede sürer (Android 8+; pencere kapatılınca oynatma
+  biter). TV'de hiçbir şey değişmez. Kanal sırası ▲ ▼ düğmeleriyle değiştirilir. Arayüz kumanda öncelikli kaldı; bazı ekranlar telefonda sıkışık görünebilir.
 - **Windows ve Linux (masaüstü):** Windows 10/11 (64 bit) ve 64 bit Linux. Bilgisayarda **VLC 3** kurulu olmalı
   (yayınları VLC oynatır); yoksa uygulama indirme sayfasını gösterir. Ayrıntılar aşağıda.
 - **Önerilen donanım:** 4K yayın için 4K destekli cihaz. AC3 / E-AC3 / DTS ses, cihaz çözemezse yazılımla çözülür.
@@ -242,6 +244,10 @@ kodu Android uygulamasıyla ortaktır (`core/`).
 - **Neler var:** M3U (adres veya yerel dosya) ve Xtream listeleri, kategoriler, kanal arama (Türkçe harf duyarsız),
   favoriler, son izlenenler, şimdi/sonra bilgisi, tam TV rehberi, arşivden izleme, film ve diziler (kaldığı yerden
   devam), ses ve altyazı seçimi, tam ekran, yetişkin kategorilerini gizleme, Türkçe/İngilizce.
+  Oynatıcıdaki seçenekler düğmesi: görüntü (sığdır/doldur/uzat), film hızı, ses gecikmesi (±500 ms, kaydedilir)
+  ve uyku zamanlayıcısı. Kanal veya kategoriye sağ tıklayıp gizleme (Ayarlar'dan geri açılır), kanal ve kategori
+  sırası (liste/numara/ad), program adıyla arama (3 harften itibaren), liste başına rehber saat kaydırma,
+  "Orada mısınız?" (2/4/6 saat ya da kapalı) ve yalnızca bilgisayarda tutulan hata günlüğü (`errors.txt`).
 - **Kısayollar:** Boşluk/K duraklat · F/F11 veya çift tık tam ekran · Esc çık · Yukarı/Aşağı, PgUp/PgDn kanal ·
   Sol/Sağ sar · Ctrl+Yukarı/Aşağı, +/−, tekerlek ses · M sessiz · L kanal listesi · Backspace önceki kanal ·
   F5/Ctrl+R listeyi yenile.

@@ -34,6 +34,12 @@ val appVersion: String by lazy {
 
 fun main() {
     val storage = Storage(Storage.defaultDir())
+    // Unexpected errors go to the local error log (Settings → Error log), then on as before.
+    val previous = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+        storage.logError("ELM IPTV $appVersion · ${System.getProperty("os.name")} · ${thread.name}\n" + error.stackTraceToString())
+        previous?.uncaughtException(thread, error) ?: error.printStackTrace()
+    }
     val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
