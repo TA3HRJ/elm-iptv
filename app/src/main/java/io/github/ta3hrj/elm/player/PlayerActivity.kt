@@ -40,6 +40,7 @@ import io.github.ta3hrj.elm.ui.timeRange
 import io.github.ta3hrj.elm.core.Catchup
 import io.github.ta3hrj.elm.core.Lang
 import io.github.ta3hrj.elm.core.tx
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Job
 import androidx.compose.material.icons.Icons
 import io.github.ta3hrj.elm.data.AppSettings
@@ -88,6 +89,8 @@ class PlayerActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
 
     private lateinit var playerView: PlayerView
+    /** Brightness / volume while a finger slides along an edge. */
+    private lateinit var levelText: TextView
     private lateinit var infoPanel: LinearLayout
     private lateinit var infoNumber: TextView
     private lateinit var infoName: TextView
@@ -1482,6 +1485,16 @@ class PlayerActivity : ComponentActivity() {
             },
         )
 
+        levelText = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(14), dp(24), dp(14))
+            background = rounded(0xCC1B2230.toInt())
+            visibility = View.GONE
+        }
+        root.addView(levelText, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(72) })
+
         idleTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 30f)
@@ -1734,6 +1747,46 @@ class PlayerActivity : ComponentActivity() {
     private var swallowTouch = false
     /** A live touch that started on an on-screen button: the rest of it goes to the button, not the gestures. */
     private var touchOnButton = false
+    /** The current touch is changing brightness or volume. */
+    private var sliding = false
+
+    private val audio by lazy { getSystemService(android.media.AudioManager::class.java) }
+    private val hideLevel = Runnable { levelText.visibility = View.GONE }
+
+    /** Brightness (left edge) and volume (right edge) on phones and tablets. */
+    private val edgeSlide by lazy {
+        EdgeSlide(
+            slop = 24 * resources.displayMetrics.density,
+            levelOf = { side ->
+                when (side) {
+                    EdgeSlide.Side.BRIGHTNESS -> window.attributes.screenBrightness.takeIf { it >= 0f }
+                        ?: (runCatching { android.provider.Settings.System.getInt(contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS) }.getOrDefault(128) / 255f)
+                    EdgeSlide.Side.VOLUME -> {
+                        val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / max
+                    }
+                }
+            },
+            onLevel = { side, level ->
+                val percent = (level * 100).roundToInt()
+                when (side) {
+                    EdgeSlide.Side.BRIGHTNESS -> {
+                        // Only this screen, while it is open; the phone's own setting is not changed.
+                        window.attributes = window.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) }
+                        levelText.text = tx("☀ Parlaklık %$percent", "☀ Brightness $percent%")
+                    }
+                    EdgeSlide.Side.VOLUME -> {
+                        val max = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+                        runCatching { audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, (level * max).roundToInt(), 0) }
+                        levelText.text = tx("🔊 Ses %$percent", "🔊 Volume $percent%")
+                    }
+                }
+                levelText.removeCallbacks(hideLevel)
+                levelText.visibility = View.VISIBLE
+            },
+            onEnd = { levelText.postDelayed(hideLevel, 800) },
+        )
+    }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         if (inPip) return super.dispatchTouchEvent(ev)
@@ -1748,6 +1801,18 @@ class PlayerActivity : ComponentActivity() {
         }
         if (swallowTouch) return true
         if (touchOnButton) return super.dispatchTouchEvent(ev)
+        val wasSliding = sliding
+        sliding = touchDevice && edgeSlide.onTouch(ev.actionMasked, ev.x, ev.y, window.decorView.width, window.decorView.height)
+        if (sliding || wasSliding) {
+            if (!wasSliding) {
+                // The touch became a slide: what already saw its start lets it go.
+                val cancel = android.view.MotionEvent.obtain(ev).apply { action = android.view.MotionEvent.ACTION_CANCEL }
+                touch.onTouchEvent(cancel)
+                if (media != null) super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+            return true
+        }
         val handled = touch.onTouchEvent(ev)
         // Live channels: every other touch is a gesture. Films keep the player's own controls.
         if (media == null) return true
