@@ -49,16 +49,24 @@ tasks.test {
     jvmArgs("-Duser.language=en", "-Duser.country=US")
 }
 
-// The version shown in the app (About) comes from the build.
+// Where the app looks for new versions (latest.json on our server), the same address as the Android build.
+// CI passes it from the ELM_UPDATE_URL variable. Without it the build never checks for updates.
+val updateUrl = System.getenv("ELM_UPDATE_URL").orEmpty().trim()
+require(updateUrl.isEmpty() || updateUrl.startsWith("https://")) { "ELM_UPDATE_URL must be an https:// address" }
+
+// The version shown in the app (About) and the update address come from the build.
 val writeVersion = tasks.register("writeVersion") {
     val out = layout.buildDirectory.dir("generated/version")
     val v = appVersion
+    val u = updateUrl
     inputs.property("version", v)
+    inputs.property("updateUrl", u)
     outputs.dir(out)
     doLast {
-        val file = out.get().file("elm-version.txt").asFile
-        file.parentFile.mkdirs()
-        file.writeText(v)
+        val dir = out.get().asFile
+        dir.mkdirs()
+        dir.resolve("elm-version.txt").writeText(v)
+        dir.resolve("elm-update-url.txt").writeText(u)
     }
 }
 sourceSets.main { resources.srcDir(writeVersion) }

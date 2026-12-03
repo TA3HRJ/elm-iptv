@@ -259,6 +259,26 @@ fun SettingsScreen(state: AppState) {
             }
             Text(io.github.ta3hrj.elm.core.Support.label, color = Muted)
         }
+        state.updates?.takeIf { it.enabled }?.let {
+            Setting(
+                tx("Yeni sürümler", "New versions"),
+                tx(
+                    "Günde bir kez güncelleme sunucusuna yeni sürüm olup olmadığı sorulur; başka bilgi gönderilmez. Kurulum dosyası GitHub sürüm sayfasından indirilir.",
+                    "Once a day the update server is asked whether a newer version is out; nothing else is sent. The installer is downloaded from the GitHub release page.",
+                ),
+            ) {
+                Switch(checked = s.checkUpdates, onCheckedChange = { v -> state.updateSettings { it.copy(checkUpdates = v) } })
+                OutlinedButton(onClick = { state.checkUpdates(manual = true) }, enabled = !state.checkingUpdates) {
+                    Text(tx("Şimdi denetle", "Check now"))
+                }
+                if (s.updateCheckedAt > 0) {
+                    Text(
+                        tx("Son denetim: ", "Last checked: ") + java.text.SimpleDateFormat("dd.MM.yyyy HH:mm").format(java.util.Date(s.updateCheckedAt)),
+                        color = Muted,
+                    )
+                }
+            }
+        }
         Setting(tx("Hakkında", "About")) {
             Text("ELM IPTV $appVersion  ·  VLC ${Vlc.version ?: "—"}  ·  errhan@hotmail.com", color = Muted)
         }

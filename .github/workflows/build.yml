@@ -178,11 +178,14 @@ jobs:
           generate_release_notes: true
 
   # Windows and Linux versions (desktop/): built and tested on their own system, then added to the same
-  # GitHub release as the APK. They are not put on the update server (that is only for the Android app).
+  # GitHub release as the APK. They are not put on the update server; they only read its latest.json to
+  # tell the user that a newer version is out.
   desktop-windows:
     permissions:
       contents: write
     needs: build
+    env:
+      ELM_UPDATE_URL: ${{ vars.ELM_UPDATE_URL }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -220,6 +223,8 @@ jobs:
     permissions:
       contents: write
     needs: build
+    env:
+      ELM_UPDATE_URL: ${{ vars.ELM_UPDATE_URL }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

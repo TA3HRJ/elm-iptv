@@ -17,6 +17,7 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import io.github.ta3hrj.elm.desktop.data.Catalog
 import io.github.ta3hrj.elm.desktop.data.Storage
+import io.github.ta3hrj.elm.desktop.data.Updates
 import io.github.ta3hrj.elm.desktop.ui.App
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,7 @@ fun main() {
         }
         .build()
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    val state = AppState(storage, Catalog(http, storage), scope)
+    val state = AppState(storage, Catalog(http, storage), scope, Updates(http, Updates.buildManifestUrl(), appVersion))
 
     application {
         // Logos and posters: the same HTTP client, with a disk cache beside the other caches.

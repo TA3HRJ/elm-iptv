@@ -56,6 +56,12 @@ data class DesktopSettings(
     val hardwareDecoding: Boolean = true,
     /** Hide categories that look like adult content. */
     val hideAdult: Boolean = true,
+    /** Ask the update server once a day whether a newer version is out. */
+    val checkUpdates: Boolean = true,
+    val updateCheckedAt: Long = 0,
+    /** "Later" on the new-version notice: that version is not shown again for a few days. */
+    val updatePostponedVersion: String = "",
+    val updatePostponedAt: Long = 0,
 )
 
 /** Everything the user chose, in one small file. Channel lists and the guide are caches beside it. */

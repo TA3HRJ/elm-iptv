@@ -248,7 +248,11 @@ kodu Android uygulamasıyla ortaktır (`core/`).
 - **Geliştirme:** `./gradlew :desktop:run` (VLC kurulu olmalı), testler `./gradlew :desktop:test`, paketler
   `./gradlew :desktop:packageMsi` (Windows) ve `:desktop:packageAppImage` + `desktop/packaging/make-appimage.sh`
   (Linux). Paketler yalnızca kendi işletim sisteminde derlenir; CI ikisini de yapar ve sürüm yayınlanınca
-  Releases'e ekler. Güncelleme sunucusuna konmaz; uygulama içi güncelleme yalnızca Android içindir.
+  Releases'e ekler. Güncelleme sunucusuna konmaz; uygulama içi kurulum yalnızca Android içindir.
+- **Yeni sürüm uyarısı:** masaüstü uygulaması günde bir kez Android ile aynı `latest.json`'u okur; yeni sürüm
+  varsa üstte bir satır çıkar ("İndirme sayfasını aç" GitHub sürüm sayfasını açar, "Sonra" o sürümü 3 gün
+  gizler). Ayarlar → Yeni sürümler'den kapatılır veya hemen denetlenir. Adres derlemede `ELM_UPDATE_URL`'den
+  gelir; onsuz derlemeler (ör. yerel `:desktop:run`) hiç sormaz.
 - **Lisans notu:** vlcj GPL-3.0 lisanslıdır; ELM IPTV de GPL-3.0-or-later olduğu için masaüstü paketleri bu
   lisansla dağıtılır. Android uygulaması vlcj içermez.
 

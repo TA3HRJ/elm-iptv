@@ -19,10 +19,12 @@ import io.github.ta3hrj.elm.desktop.data.Guide
 import io.github.ta3hrj.elm.desktop.data.PlaylistContent
 import io.github.ta3hrj.elm.desktop.data.SavedPlaylist
 import io.github.ta3hrj.elm.desktop.data.Storage
+import io.github.ta3hrj.elm.desktop.data.Updates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -66,6 +68,8 @@ class AppState(
     private val storage: Storage,
     val catalog: Catalog,
     private val scope: CoroutineScope,
+    /** Null: this build does not look for new versions. */
+    val updates: Updates? = null,
 ) {
     var data by mutableStateOf(storage.load())
         private set
@@ -83,6 +87,11 @@ class AppState(
         private set
     var message by mutableStateOf<String?>(null)
     var playing by mutableStateOf<PlayRequest?>(null)
+    /** A newer version on the update server that the user has not put off ("Later"), or null. */
+    var newVersion by mutableStateOf<String?>(null)
+        private set
+    var checkingUpdates by mutableStateOf(false)
+        private set
 
     private var loadJob: Job? = null
 
@@ -99,6 +108,15 @@ class AppState(
 
     fun start() {
         playlist?.let { load(it, refresh = false) }
+        if (updates?.enabled == true) {
+            scope.launch {
+                // Once a day, also when the app stays open for days.
+                while (true) {
+                    if (Updates.due(settings, System.currentTimeMillis())) checkUpdates(manual = false)
+                    delay(60 * 60 * 1000L)
+                }
+            }
+        }
     }
 
     private fun update(transform: (AppData) -> AppData) {
@@ -295,6 +313,42 @@ class AppState(
     fun vodCategories(items: List<VodItem>): List<String> {
         val names = items.map { it.category }.distinct()
         return if (settings.hideAdult) names.filter { !AdultContent.isAdultCategory(it) } else names
+    }
+
+    // ---- New versions ----
+
+    /** Asks the update server; [manual] (the Settings button) also says when there is nothing new. */
+    fun checkUpdates(manual: Boolean) {
+        val updates = updates?.takeIf { it.enabled && !checkingUpdates } ?: return
+        checkingUpdates = true
+        scope.launch {
+            val result = updates.check()
+            checkingUpdates = false
+            val now = System.currentTimeMillis()
+            if (result != Updates.Check.Unreachable) update { it.copy(settings = it.settings.copy(updateCheckedAt = now)) }
+            when (result) {
+                is Updates.Check.Newer ->
+                    newVersion = result.version.takeIf { manual || Updates.show(settings, it, now) }
+                Updates.Check.UpToDate -> {
+                    newVersion = null
+                    if (manual) message = tx("ELM IPTV güncel ($appVersion).", "ELM IPTV is up to date ($appVersion).")
+                }
+                Updates.Check.Unreachable ->
+                    if (manual) message = tx("Güncelleme sunucusuna ulaşılamadı.", "Could not reach the update server.")
+            }
+        }
+    }
+
+    /** "Later": the notice goes away and this version is not shown again for a few days. */
+    fun postponeUpdate() {
+        val version = newVersion ?: return
+        newVersion = null
+        updateSettings { it.copy(updatePostponedVersion = version, updatePostponedAt = System.currentTimeMillis()) }
+    }
+
+    fun openReleasePage() {
+        runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(Updates.RELEASES_URL)) }
+            .onFailure { message = Updates.RELEASES_URL }
     }
 
     // ---- Settings ----

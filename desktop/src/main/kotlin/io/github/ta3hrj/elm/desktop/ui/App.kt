@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ViewTimeline
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +47,7 @@ import io.github.ta3hrj.elm.core.VodKind
 import io.github.ta3hrj.elm.core.tx
 import io.github.ta3hrj.elm.desktop.AppState
 import io.github.ta3hrj.elm.desktop.Screen
+import io.github.ta3hrj.elm.desktop.appVersion
 import io.github.ta3hrj.elm.desktop.player.Vlc
 import kotlinx.coroutines.delay
 
@@ -102,6 +105,7 @@ private fun Shell(state: AppState) {
             RailItem(state, Screen.Settings, Icons.Filled.Settings, tx("Ayarlar", "Settings"))
         }
         Column(Modifier.fillMaxSize()) {
+            UpdateBar(state)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (state.data.playlists.isEmpty() && state.screen != Screen.Settings) {
                     PlaylistsScreen(state, welcome = true)
@@ -130,6 +134,28 @@ private fun RailItem(state: AppState, screen: Screen, icon: ImageVector, label: 
         icon = { Icon(icon, contentDescription = label) },
         label = { Text(label, maxLines = 1) },
     )
+}
+
+/** "Version X is out": a line above the screens until the user opens the download page or puts it off. */
+@Composable
+private fun UpdateBar(state: AppState) {
+    val version = state.newVersion ?: return
+    Row(
+        Modifier.fillMaxWidth().background(Panel).padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.NewReleases, contentDescription = null, tint = Accent, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            tx("ELM IPTV $version çıktı (sizdeki: $appVersion).", "ELM IPTV $version is out (you have $appVersion)."),
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(onClick = { state.postponeUpdate() }) { Text(tx("Sonra", "Later")) }
+        Spacer(Modifier.width(8.dp))
+        Button(onClick = { state.openReleasePage() }) { Text(tx("İndirme sayfasını aç", "Open the download page")) }
+    }
 }
 
 /** The bottom line: the playlist, what is loading, and messages (which go away by themselves). */
