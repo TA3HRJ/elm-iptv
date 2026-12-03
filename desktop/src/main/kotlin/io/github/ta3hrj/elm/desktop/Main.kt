@@ -62,7 +62,20 @@ fun main() {
         }
         val windowState = rememberWindowState(size = DpSize(1280.dp, 800.dp))
         Window(
-            onCloseRequest = ::exitApplication,
+            onCloseRequest = {
+                // A running recording ends with the app: ask first.
+                val running = state.runningRecordings()
+                val close = running == 0 || javax.swing.JOptionPane.showConfirmDialog(
+                    null,
+                    io.github.ta3hrj.elm.core.tx("$running kayıt sürüyor. Uygulama kapanırsa kayıt da durur. Kapatılsın mı?", "$running recording(s) running. Closing the app stops them. Close anyway?"),
+                    "ELM IPTV",
+                    javax.swing.JOptionPane.YES_NO_OPTION,
+                ) == javax.swing.JOptionPane.YES_OPTION
+                if (close) {
+                    state.stopAllRecordings()
+                    exitApplication()
+                }
+            },
             title = "ELM IPTV",
             state = windowState,
             icon = painterResource("elm.png"),

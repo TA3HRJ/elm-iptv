@@ -74,6 +74,17 @@ data class DesktopSettings(
     /** "Later" on the new-version notice: that version is not shown again for a few days. */
     val updatePostponedVersion: String = "",
     val updatePostponedAt: Long = 0,
+    /** Parental PIN: only a salted SHA-256 hash is kept (the same as on the TV, so a backup's PIN works here). */
+    val pinSalt: String = "",
+    val pinHash: String = "",
+    val pinFails: Int = 0,
+    val pinLockedUntil: Long = 0,
+    /** Adult categories open only with the PIN (when they are not hidden). */
+    val adultLock: Boolean = true,
+    /** Settings and playlists open only with the PIN. */
+    val protectSettings: Boolean = false,
+    /** Folder for recordings; empty = Videos/ELM IPTV in the home folder. */
+    val recordingsDir: String = "",
 ) {
     companion object {
         const val SORT_LIST = "list"
@@ -81,6 +92,14 @@ data class DesktopSettings(
         const val SORT_NAME = "name"
     }
 }
+
+/** A channel list the user made ("Sport", "News"…) besides the favorites: stream addresses in their order. */
+@Serializable
+data class OwnList(val name: String, val channels: List<String> = emptyList())
+
+/** A film or series to watch later: [kind] "movie" or "series", as in the TV's backup. */
+@Serializable
+data class WatchItem(val kind: String, val providerId: String)
 
 /** Everything the user chose, in one small file. Channel lists and the guide are caches beside it. */
 @Serializable
@@ -97,7 +116,22 @@ data class AppData(
     val hiddenChannels: Map<Long, List<String>> = emptyMap(),
     /** Playlist id → categories the user hid. */
     val hiddenGroups: Map<Long, List<String>> = emptyMap(),
+    /** Playlist id → categories that open only with the PIN. */
+    val lockedGroups: Map<Long, List<String>> = emptyMap(),
+    /** Playlist id → the user's own channel lists. */
+    val lists: Map<Long, List<OwnList>> = emptyMap(),
+    /** Playlist id → films and series to watch later, newest first. */
+    val watchlist: Map<Long, List<WatchItem>> = emptyMap(),
+    /** Playlist id → stream address → guide channel chosen by hand (empty = no guide for that channel). */
+    val guideLinks: Map<Long, Map<String, String>> = emptyMap(),
+    val reminders: List<Reminder> = emptyList(),
+    val recordings: List<Recording> = emptyList(),
 ) {
+    fun lockedGroupsOf(playlistId: Long): List<String> = lockedGroups[playlistId].orEmpty()
+    fun listsOf(playlistId: Long): List<OwnList> = lists[playlistId].orEmpty()
+    fun watchlistOf(playlistId: Long): List<WatchItem> = watchlist[playlistId].orEmpty()
+    fun guideLinksOf(playlistId: Long): Map<String, String> = guideLinks[playlistId].orEmpty()
+
     fun hiddenChannelsOf(playlistId: Long): List<String> = hiddenChannels[playlistId].orEmpty()
     fun hiddenGroupsOf(playlistId: Long): List<String> = hiddenGroups[playlistId].orEmpty()
 

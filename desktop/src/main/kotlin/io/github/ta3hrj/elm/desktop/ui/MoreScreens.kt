@@ -51,6 +51,7 @@ import io.github.ta3hrj.elm.desktop.appVersion
 import io.github.ta3hrj.elm.desktop.data.DesktopSettings
 import io.github.ta3hrj.elm.desktop.data.SavedPlaylist
 import io.github.ta3hrj.elm.desktop.player.Vlc
+import kotlinx.coroutines.launch
 
 /** One search over channels, films and series. Films and series that were not opened yet are loaded first. */
 @Composable
@@ -101,6 +102,7 @@ fun SearchScreen(state: AppState) {
             if (programmes.isNotEmpty()) item { Section(tx("Programlar", "Programmes")) }
             items(programmes, key = { (c, p) -> "p" + c.streamUrl + p.start }) { (c, p) ->
                 val onAir = p.start <= now
+                val marks = (if (state.recordingOf(c, p) != null) "● " else "") + (if (state.hasReminder(c, p)) "⏰ " else "")
                 Row(
                     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp))
                         .then(if (onAir) Modifier.clickable { state.playChannel(c, listOf(c)) } else Modifier)
@@ -111,8 +113,9 @@ fun SearchScreen(state: AppState) {
                         if (onAir) tx("● Şimdi", "● Now") else java.text.SimpleDateFormat("dd.MM HH:mm").format(java.util.Date(p.start)),
                         color = if (onAir) Accent else Muted, style = MaterialTheme.typography.labelMedium, modifier = Modifier.width(96.dp),
                     )
-                    Text(p.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(marks + p.title, modifier = Modifier.weight(1f), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(c.name, color = Muted, style = MaterialTheme.typography.labelSmall)
+                    ProgrammeActions(state, c, p, now)
                 }
             }
             for ((title, list) in listOf(tx("Filmler", "Films") to movies, tx("Diziler", "Series") to series)) {
@@ -249,8 +252,8 @@ fun shiftLabel(minutes: Int): String {
     return "$sign${m / 60}:%02d".format(m % 60)
 }
 
-private fun chooseFile(): String? {
-    val dialog = java.awt.FileDialog(null as java.awt.Frame?, tx("M3U dosyası seçin", "Choose an M3U file"), java.awt.FileDialog.LOAD)
+private fun chooseFile(title: String = tx("M3U dosyası seçin", "Choose an M3U file")): String? {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.LOAD)
     dialog.isVisible = true
     val file = dialog.file ?: return null
     return java.io.File(dialog.directory, file).absolutePath
@@ -337,6 +340,7 @@ fun SettingsScreen(state: AppState) {
                 }
             }
         }
+        BackupSetting(state)
         Setting(
             tx("Hata günlüğü", "Error log"),
             tx("Beklenmedik hatalar yalnızca bu bilgisayarda saklanır; bildirmek isterseniz dosyayı gönderebilirsiniz.", "Unexpected errors are kept on this computer only; send the file if you want to report one."),
@@ -347,6 +351,86 @@ fun SettingsScreen(state: AppState) {
             Text("ELM IPTV $appVersion  ·  VLC ${Vlc.version ?: "—"}  ·  errhan@hotmail.com", color = Muted)
         }
     }
+}
+
+/** Backup to a file and restore from one; the files are the same as the TV app's. */
+@Composable
+private fun BackupSetting(state: AppState) {
+    var password by remember { mutableStateOf("") }
+    var pending by remember { mutableStateOf<String?>(null) }
+    var askPassword by remember { mutableStateOf("") }
+    var wrong by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    fun restore(text: String, pass: String?) {
+        scope.launch {
+            try {
+                state.message = state.restoreBackup(text, pass)
+                pending = null
+                wrong = null
+            } catch (e: io.github.ta3hrj.elm.desktop.data.BackupPasswordNeeded) {
+                pending = text
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (pending != null) wrong = e.message else state.message = e.message
+            }
+        }
+    }
+    Column {
+        Text(tx("Yedekleme", "Backup"), style = MaterialTheme.typography.titleMedium)
+        Text(
+            tx(
+                "Listeler (girişleriyle), favoriler, kendi listeleriniz, sonra izlenecekler, gizlenenler, PIN ve ayarlar. TV ve telefon yedekleri de buraya yüklenir; geri yükleme yalnızca ekler, silmez.",
+                "Playlists (with their logins), favorites, your own lists, watch later, hidden items, the PIN and settings. Backups from the TV or phone load here too; restoring only adds, it never deletes.",
+            ),
+            style = MaterialTheme.typography.bodySmall, color = Muted,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                password, { password = it }, singleLine = true, modifier = Modifier.width(260.dp),
+                label = { Text(tx("Yedek parolası (isteğe bağlı)", "Backup password (optional)")) },
+                visualTransformation = PasswordVisualTransformation(),
+            )
+            Button(onClick = {
+                val name = "elm-iptv-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm").format(java.util.Date()) + ".json"
+                saveFile(tx("Yedeği kaydet", "Save the backup"), name)?.let { state.exportBackup(it, password.ifEmpty { null }) }
+            }) { Text(tx("Yedek al…", "Back up…")) }
+            OutlinedButton(onClick = {
+                val path = chooseFile(tx("Yedek dosyası seçin", "Choose a backup file")) ?: return@OutlinedButton
+                val text = runCatching { java.io.File(path).readText() }.getOrElse { state.message = it.message; return@OutlinedButton }
+                restore(text, null)
+            }) { Text(tx("Yedekten geri yükle…", "Restore a backup…")) }
+        }
+        Text(
+            tx("Parola verilirse dosya şifrelenir; geri yüklerken aynı parola sorulur.", "With a password the file is encrypted; restoring asks for the same password."),
+            style = MaterialTheme.typography.bodySmall, color = Muted,
+        )
+    }
+    pending?.let { text ->
+        AlertDialog(
+            onDismissRequest = { pending = null; wrong = null },
+            title = { Text(tx("Yedek parolası", "Backup password")) },
+            text = {
+                Column {
+                    Text(tx("Bu yedek parolayla korunuyor.", "This backup is protected by a password."))
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(askPassword, { askPassword = it }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                    wrong?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = { Button(onClick = { restore(text, askPassword) }) { Text(tx("Geri yükle", "Restore")) } },
+            dismissButton = { TextButton(onClick = { pending = null; wrong = null }) { Text(tx("Vazgeç", "Cancel")) } },
+        )
+    }
+}
+
+private fun saveFile(title: String, name: String): java.io.File? {
+    val dialog = java.awt.FileDialog(null as java.awt.Frame?, title, java.awt.FileDialog.SAVE)
+    dialog.file = name
+    dialog.isVisible = true
+    val file = dialog.file ?: return null
+    return java.io.File(dialog.directory, file)
 }
 
 /** Hidden channels and categories of the active playlist, each with a button to show it again. */

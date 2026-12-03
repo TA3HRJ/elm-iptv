@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Movie
@@ -82,6 +83,7 @@ fun App(state: AppState, window: WindowState) {
                 request != null -> PlayerScreen(state, request, window)
                 else -> Shell(state)
             }
+            state.dueReminder?.let { ReminderWindow(state, it) }
         }
     }
 }
@@ -101,6 +103,7 @@ private fun Shell(state: AppState) {
                 RailItem(state, Screen.Series, Icons.Filled.VideoLibrary, tx("Diziler", "Series"))
             }
             RailItem(state, Screen.Search, Icons.Filled.Search, tx("Ara", "Search"))
+            RailItem(state, Screen.Recordings, Icons.Filled.FiberManualRecord, tx("Kayıtlar", "Recordings"))
             RailItem(state, Screen.Playlists, Icons.AutoMirrored.Filled.List, tx("Listeler", "Playlists"))
             RailItem(state, Screen.Settings, Icons.Filled.Settings, tx("Ayarlar", "Settings"))
         }
@@ -116,6 +119,7 @@ private fun Shell(state: AppState) {
                         Screen.Movies -> VodScreen(state, VodKind.MOVIE)
                         Screen.Series -> VodScreen(state, VodKind.SERIES)
                         Screen.Search -> SearchScreen(state)
+                        Screen.Recordings -> RecordingsScreen(state)
                         Screen.Playlists -> PlaylistsScreen(state, welcome = false)
                         Screen.Settings -> SettingsScreen(state)
                     }

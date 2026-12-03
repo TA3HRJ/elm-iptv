@@ -52,6 +52,7 @@ import io.github.ta3hrj.elm.desktop.AppState
 import io.github.ta3hrj.elm.desktop.player.formatTime
 
 private const val ALL = "#all"
+private const val LATER = "#later"
 
 @Composable
 fun VodScreen(state: AppState, kind: VodKind) {
@@ -73,6 +74,7 @@ fun VodScreen(state: AppState, kind: VodKind) {
     Row(Modifier.fillMaxSize()) {
         SidePanel(Modifier.width(240.dp)) {
             LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
+                item { GroupRow(tx("★ Sonra izle", "★ Watch later"), state.watchLater(items).size, category == LATER) { category = LATER } }
                 item { GroupRow(tx("Tümü", "All"), items.size, category == ALL) { category = ALL } }
                 items(categories) { c -> GroupRow(c, null, category == c) { category = c } }
             }
@@ -88,9 +90,13 @@ fun VodScreen(state: AppState, kind: VodKind) {
             )
             Spacer(Modifier.height(8.dp))
             val allowed = categories.toSet()
-            val shown = AppState.filter(items.filter { (category == ALL && it.category in allowed) || it.category == category }, query) { it.name }
+            val inCategory = if (category == LATER) state.watchLater(items) else items.filter { (category == ALL && it.category in allowed) || it.category == category }
+            val shown = AppState.filter(inCategory, query) { it.name }
             if (shown.isEmpty()) {
-                EmptyNote(tx("Burada bir şey yok.", "Nothing here."))
+                EmptyNote(
+                    if (category == LATER && query.isBlank()) tx("Sonra izlenecek bir şey yok. Bir filmin veya dizinin sayfasından ekleyin.", "Nothing to watch later. Add from a film's or series' page.")
+                    else tx("Burada bir şey yok.", "Nothing here."),
+                )
             } else {
                 Box(Modifier.fillMaxSize()) {
                     val gridState = rememberLazyGridState()
@@ -138,7 +144,12 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = onBack) { Text(tx("‹ Geri", "‹ Back")) }
             Spacer(Modifier.width(16.dp))
-            Text(item.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(16.dp))
+            val later = state.isWatchLater(item)
+            OutlinedButton(onClick = { state.toggleWatchLater(item) }) {
+                Text(if (later) tx("★ Sonra izle listesinde", "★ On watch later") else tx("☆ Sonra izle", "☆ Watch later"))
+            }
         }
         Spacer(Modifier.height(16.dp))
         Row(Modifier.fillMaxSize()) {

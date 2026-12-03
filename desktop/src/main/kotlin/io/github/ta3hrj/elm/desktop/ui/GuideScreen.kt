@@ -171,11 +171,32 @@ private fun ProgrammeLane(state: AppState, channel: Channel, window: GuideWindow
                     .padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
                 Column {
-                    Text((if (archive) "⏪ " else "") + p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+                    val marks = (if (archive) "⏪ " else "") + (if (state.recordingOf(channel, p) != null) "● " else "") + (if (state.hasReminder(channel, p)) "⏰ " else "")
+                    Text(marks + p.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
                     Text("${hhmm(p.start)}–${hhmm(p.stop)}", maxLines = 1, style = MaterialTheme.typography.labelSmall, color = Muted)
                 }
             }
         }
+    }
+}
+
+/** Remind and record, for a programme that has not ended. */
+@Composable
+fun ProgrammeActions(state: AppState, channel: Channel, p: EpgProgramme, now: Long) {
+    if (p.stop <= now) return
+    if (p.start > now) {
+        val reminded = state.hasReminder(channel, p)
+        TextButton(onClick = { state.toggleReminder(channel, p) }) { Text(if (reminded) tx("⏰ Hatırlatmayı kaldır", "⏰ Remove reminder") else tx("⏰ Hatırlat", "⏰ Remind me")) }
+    }
+    val recording = state.recordingOf(channel, p)
+    TextButton(onClick = { if (recording != null) state.stopRecording(recording) else state.recordProgramme(channel, p) }) {
+        Text(
+            when {
+                recording == null -> tx("● Kaydet", "● Record")
+                recording.state == io.github.ta3hrj.elm.desktop.data.Recording.RECORDING -> tx("■ Kaydı durdur", "■ Stop recording")
+                else -> tx("Kaydı iptal et", "Cancel recording")
+            },
+        )
     }
 }
 
@@ -198,6 +219,7 @@ private fun ProgrammeInfo(state: AppState, selected: Pair<Channel, EpgProgramme>
                 p.start <= now && now < p.stop -> TextButton(onClick = { state.playChannel(channel, listOf(channel)) }) { Text(tx("Canlı izle", "Watch live")) }
                 p.stop <= now && state.archiveUrl(channel, p, now) != null -> TextButton(onClick = { state.playArchive(channel, p) }) { Text(tx("Arşivden izle", "Watch from the archive")) }
             }
+            ProgrammeActions(state, channel, p, now)
         }
         p.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Muted, maxLines = 3, overflow = TextOverflow.Ellipsis) }
     }

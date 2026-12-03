@@ -77,6 +77,9 @@ fun LiveScreen(state: AppState) {
     var selectedKey by remember { mutableStateOf("#all") }
     var query by remember { mutableStateOf("") }
     var archiveFor by remember { mutableStateOf<Channel?>(null) }
+    var newListFor by remember { mutableStateOf<Channel?>(null) }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var matchFor by remember { mutableStateOf<Channel?>(null) }
     val group = groups.firstOrNull { it.key == selectedKey } ?: groups.firstOrNull { it is ChannelGroup.All }
     val now = rememberNow()
 
@@ -96,10 +99,15 @@ fun LiveScreen(state: AppState) {
                             query = ""
                         }
                     }
-                    if (g is ChannelGroup.Category) {
-                        ContextMenuArea(items = { listOf(ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.hideGroup(g.name) }) }) { row() }
-                    } else {
-                        row()
+                    when (g) {
+                        is ChannelGroup.Category -> ContextMenuArea(items = { listOf(ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.hideGroup(g.name) }) }) { row() }
+                        is ChannelGroup.Own -> ContextMenuArea(items = {
+                            listOf(
+                                ContextMenuItem(tx("Yeniden adlandır…", "Rename…")) { renaming = g.name },
+                                ContextMenuItem(tx("Listeyi sil", "Delete the list")) { state.deleteList(g.name) },
+                            )
+                        }) { row() }
+                        else -> row()
                     }
                 }
             }
@@ -129,7 +137,23 @@ fun LiveScreen(state: AppState) {
                     val listState = rememberLazyListState()
                     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.padding(end = 12.dp)) {
                         items(channels, key = { it.streamUrl }) { channel ->
-                            ChannelRow(state, channel, now, onPlay = { state.playChannel(channel, channels) }, onArchive = { archiveFor = channel })
+                            val g = group
+                            val ordered = g is ChannelGroup.Favorites || g is ChannelGroup.Own
+                            val listName = (g as? ChannelGroup.Own)?.name
+                            val extra = buildList {
+                                for (l in state.ownLists()) {
+                                    if (channel.streamUrl !in l.channels) add(ContextMenuItem(tx("Listeye ekle: ", "Add to list: ") + l.name) { state.addToList(l.name, channel) })
+                                }
+                                add(ContextMenuItem(tx("Yeni listeye ekle…", "Add to a new list…")) { newListFor = channel })
+                                if (listName != null) add(ContextMenuItem(tx("Bu listeden çıkar", "Remove from this list")) { state.removeFromList(listName, channel) })
+                                if (ordered && query.isBlank()) {
+                                    add(ContextMenuItem(tx("Yukarı taşı", "Move up")) { state.moveInList(listName, channel, -1) })
+                                    add(ContextMenuItem(tx("Aşağı taşı", "Move down")) { state.moveInList(listName, channel, +1) })
+                                }
+                                add(ContextMenuItem(tx("Şimdi kaydet", "Record now")) { state.recordNow(channel) })
+                                add(ContextMenuItem(tx("Rehberi eşleştir…", "Match the guide…")) { matchFor = channel })
+                            }
+                            ChannelRow(state, channel, now, onPlay = { state.playChannel(channel, channels) }, onArchive = { archiveFor = channel }, extra = extra)
                         }
                     }
                     VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -138,6 +162,89 @@ fun LiveScreen(state: AppState) {
         }
     }
     archiveFor?.let { channel -> ArchiveDialog(state, channel, now) { archiveFor = null } }
+    newListFor?.let { channel ->
+        TextInputDialog(tx("Yeni liste", "New list"), tx("Liste adı", "List name"), "", onDismiss = { newListFor = null }) { name ->
+            state.addToList(name, channel)
+            newListFor = null
+        }
+    }
+    renaming?.let { old ->
+        TextInputDialog(tx("Listeyi yeniden adlandır", "Rename the list"), tx("Liste adı", "List name"), old, onDismiss = { renaming = null }) { name ->
+            state.renameList(old, name)
+            if (selectedKey == "#list:$old") selectedKey = "#list:${name.trim()}"
+            renaming = null
+        }
+    }
+    matchFor?.let { channel -> GuideMatchDialog(state, channel, now) { matchFor = null } }
+}
+
+/** A one-line question (a list name). */
+@Composable
+fun TextInputDialog(title: String, label: String, initial: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var text by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { OutlinedTextField(text, { text = it }, label = { Text(label) }, singleLine = true) },
+        confirmButton = { TextButton(onClick = { onDone(text) }, enabled = text.isNotBlank()) { Text(tx("Tamam", "OK")) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tx("Vazgeç", "Cancel")) } },
+    )
+}
+
+/**
+ * Matching a channel to a guide channel by hand, for channels the guide does not find by itself (or finds
+ * wrongly): the guide's channels with what is on now, searchable.
+ */
+@Composable
+fun GuideMatchDialog(state: AppState, channel: Channel, now: Long, onDismiss: () -> Unit) {
+    var query by remember { mutableStateOf(channel.name) }
+    val keys = remember(state.guide) { state.guide.keys().keys.sorted() }
+    val current = state.guideLinkOf(channel)
+    val automatic = state.guide.keyOf(channel.streamUrl)
+    val shown = AppState.filter(keys, query) { it }.take(200)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tx("Rehber eşleştir: ", "Match the guide: ") + channel.name) },
+        text = {
+            Column(Modifier.width(520.dp)) {
+                Text(
+                    when {
+                        current == "" -> tx("Şu an: rehber yok (elle)", "Now: no guide (by hand)")
+                        current != null -> tx("Şu an (elle): ", "Now (by hand): ") + current
+                        automatic != null -> tx("Şu an (otomatik): ", "Now (automatic): ") + automatic
+                        else -> tx("Şu an eşleşme yok.", "Not matched now.")
+                    },
+                    color = Muted, style = MaterialTheme.typography.bodySmall,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(query, { query = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), placeholder = { Text(tx("Rehber kanalı ara…", "Search guide channels…")) })
+                Spacer(Modifier.height(8.dp))
+                if (keys.isEmpty()) {
+                    Text(tx("Rehber yüklenmedi; önce rehberin inmesi gerekir.", "No guide loaded yet; the guide has to download first."), color = Muted)
+                } else if (shown.isEmpty()) {
+                    Text(tx("Eşleşen rehber kanalı yok. Aramayı kısaltın.", "No guide channel matches. Shorten the search."), color = Muted)
+                }
+                LazyColumn(Modifier.height(360.dp)) {
+                    items(shown) { key ->
+                        val on = state.guide.nowByKey(key, now)
+                        Row(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { state.setGuideLink(channel, key); onDismiss() }.padding(6.dp),
+                        ) {
+                            Text(key, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (key == (current ?: automatic)) Accent else TextPrimary)
+                            Text(on?.title.orEmpty(), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, color = Muted)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tx("Kapat", "Close")) } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { state.setGuideLink(channel, ""); onDismiss() }) { Text(tx("Rehber yok", "No guide")) }
+                if (current != null) TextButton(onClick = { state.setGuideLink(channel, null); onDismiss() }) { Text(tx("Otomatiğe dön", "Back to automatic")) }
+            }
+        },
+    )
 }
 
 @Composable
@@ -156,7 +263,7 @@ fun GroupRow(title: String, count: Int?, selected: Boolean, onClick: () -> Unit)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChannelRow(state: AppState, channel: Channel, now: Long, onPlay: () -> Unit, onArchive: () -> Unit) {
+private fun ChannelRow(state: AppState, channel: Channel, now: Long, onPlay: () -> Unit, onArchive: () -> Unit, extra: List<ContextMenuItem> = emptyList()) {
     val favorite = state.isFavorite(channel)
     val programme = state.guide.now(channel.streamUrl, now)
     val hasArchive = io.github.ta3hrj.elm.core.Catchup.availableDays(channel.catchupDays, channel.catchupType) > 0
@@ -165,7 +272,7 @@ private fun ChannelRow(state: AppState, channel: Channel, now: Long, onPlay: () 
             ContextMenuItem(if (favorite) tx("Favorilerden çıkar", "Remove from favorites") else tx("Favorilere ekle", "Add to favorites")) { state.toggleFavorite(channel) },
             if (hasArchive) ContextMenuItem(tx("Kanal arşivi", "Channel archive"), onArchive) else null,
             ContextMenuItem(tx("Kanalı gizle", "Hide the channel")) { state.hideChannel(channel) },
-        )
+        ) + extra
     }) {
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable(onClick = onPlay).padding(horizontal = 8.dp, vertical = 6.dp),

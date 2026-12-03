@@ -44,7 +44,7 @@ data class PlaylistContent(
  * Android app runs. Everything is kept in memory (a computer has room for it) and on disk as a cache.
  */
 class Catalog(
-    private val http: OkHttpClient,
+    val http: OkHttpClient,
     private val storage: Storage,
     val defaultUserAgent: String = DEFAULT_USER_AGENT,
 ) {
@@ -231,6 +231,25 @@ class Guide private constructor(
 
     /** The first programme that starts after [at]. */
     fun next(streamUrl: String, at: Long): EpgProgramme? = programmes(streamUrl).firstOrNull { it.start > at }
+
+    /** Guide channels of this guide with their programme count, for matching a channel by hand. */
+    fun keys(): Map<String, Int> = byKey.mapValues { it.value.size }
+
+    /** What is on now on the guide channel [key]. */
+    fun nowByKey(key: String, at: Long): EpgProgramme? = byKey[key]?.let { list ->
+        list.getOrNull(indexAt(list, at))?.takeIf { it.start <= at && at < it.stop }
+    }
+
+    /** The guide channel a stream is linked to, if any. */
+    fun keyOf(streamUrl: String): String? = links[streamUrl]
+
+    /** The same guide with links chosen by hand ([manual]: stream → guide channel; empty = none) over the automatic ones. */
+    fun withLinks(manual: Map<String, String>): Guide {
+        if (manual.isEmpty()) return this
+        val next = links.toMutableMap()
+        for ((url, key) in manual) if (key.isEmpty()) next.remove(url) else next[url] = key
+        return Guide(next, byKey)
+    }
 
     /** The same guide with every time moved by [ms] (a guide in another time zone). */
     fun shifted(ms: Long): Guide =
