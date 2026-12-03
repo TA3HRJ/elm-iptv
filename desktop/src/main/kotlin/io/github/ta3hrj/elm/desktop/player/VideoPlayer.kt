@@ -50,6 +50,8 @@ class VideoPlayer(
     private val onFailed: () -> Unit,
     /** Any key or mouse use on the video (for "Are you still there?"). */
     private val onInput: () -> Unit = {},
+    /** A click on the video. */
+    private val onClick: () -> Unit = {},
 ) {
     /** Applied to every stream when it starts playing (VLC resets them per stream). */
     var audioDelayMs: Int = 0
@@ -91,6 +93,7 @@ class VideoPlayer(
 
         override fun mouseClicked(e: MouseEvent) {
             onInput()
+            onClick()
             if (e.clickCount == 2) onAction(PlayerAction.TOGGLE_FULLSCREEN)
         }
 
@@ -153,6 +156,11 @@ class VideoPlayer(
         val v = volume.coerceIn(0, 150)
         player.audio().setVolume(v)
         status = status.copy(volume = v)
+    }
+
+    fun setMuted(muted: Boolean) {
+        runCatching { player.audio().setMute(muted) }
+        status = status.copy(muted = muted)
     }
 
     fun toggleMute() {

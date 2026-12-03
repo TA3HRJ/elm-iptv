@@ -85,6 +85,9 @@ data class DesktopSettings(
     val protectSettings: Boolean = false,
     /** Folder for recordings; empty = Videos/ELM IPTV in the home folder. */
     val recordingsDir: String = "",
+    val activeProfileId: Long = Profile.MAIN_ID,
+    /** Asks which profile when the app starts (only when there is more than one). */
+    val askProfileOnStart: Boolean = false,
 ) {
     companion object {
         const val SORT_LIST = "list"
@@ -126,7 +129,18 @@ data class AppData(
     val guideLinks: Map<Long, Map<String, String>> = emptyMap(),
     val reminders: List<Reminder> = emptyList(),
     val recordings: List<Recording> = emptyList(),
+    /** Profiles besides the main one, and what belongs to each of them. */
+    val profiles: List<Profile> = emptyList(),
+    val profileData: Map<Long, Personal> = emptyMap(),
 ) {
+    /** What belongs to the profile [id]; the main profile's things are the fields above. */
+    fun personal(id: Long): Personal =
+        if (id == Profile.MAIN_ID) Personal(favorites, recent, lists, watchlist, resume) else profileData[id] ?: Personal()
+
+    fun withPersonal(id: Long, p: Personal): AppData =
+        if (id == Profile.MAIN_ID) copy(favorites = p.favorites, recent = p.recent, lists = p.lists, watchlist = p.watchlist, resume = p.resume)
+        else copy(profileData = profileData + (id to p))
+
     fun lockedGroupsOf(playlistId: Long): List<String> = lockedGroups[playlistId].orEmpty()
     fun listsOf(playlistId: Long): List<OwnList> = lists[playlistId].orEmpty()
     fun watchlistOf(playlistId: Long): List<WatchItem> = watchlist[playlistId].orEmpty()

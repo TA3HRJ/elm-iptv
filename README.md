@@ -224,6 +224,7 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   kalır). Yukarı/aşağı kaydırma kanal değiştirir, sola/sağa kaydırma sarar, basılı tutmak veya çift dokunmak
   menüdür. Film ve bölümlerde oynatıcının kendi düğmelerinin üstünde geri ve seçenekler düğmesi vardır.
   Oynatıcıdaki kanal listesinde ‹ › kategori değiştirir, listenin yanındaki boşluğa dokunmak listeyi kapatır.
+  Ekranın sol kenarında yukarı/aşağı kaydırmak parlaklığı, sağ kenarında sesi değiştirir.
   Oynarken ana ekran tuşuna basılırsa yayın küçük pencerede sürer (Android 8+; pencere kapatılınca oynatma
   biter). TV'de hiçbir şey değişmez. Kanal sırası ▲ ▼ düğmeleriyle değiştirilir. Arayüz kumanda öncelikli kaldı; bazı ekranlar telefonda sıkışık görünebilir.
 - **Windows ve Linux (masaüstü):** Windows 10/11 (64 bit) ve 64 bit Linux. Bilgisayarda **VLC 3** kurulu olmalı
@@ -248,6 +249,13 @@ kodu Android uygulamasıyla ortaktır (`core/`).
   ve uyku zamanlayıcısı. Kanal veya kategoriye sağ tıklayıp gizleme (Ayarlar'dan geri açılır), kanal ve kategori
   sırası (liste/numara/ad), program adıyla arama (3 harften itibaren), liste başına rehber saat kaydırma,
   "Orada mısınız?" (2/4/6 saat ya da kapalı) ve yalnızca bilgisayarda tutulan hata günlüğü (`errors.txt`).
+  Kendi kanal listeleri (sağ tık → listeye ekle, sırası değiştirilir), film ve dizilerde "Sonra izle", kanala
+  rehberi elle eşleştirme, program hatırlatıcısı (başlamadan 1 dk önce pencere) ve kayıt: rehberden programı ya da
+  "Şimdi kaydet" ile yayını `.ts` dosyasına (en çok 3 saat; Kayıtlar ekranından oynatma, silme, klasör seçme).
+  Yedek alma ve geri yükleme (isteğe bağlı parolayla); TV/telefon yedeği de geri yüklenir, eldekiler silinmez.
+  Profiller (her birinin kendi favorileri, listeleri ve kaldığı yerler), çocuk profili (yalnızca seçilen
+  kategoriler) ve ebeveyn PIN'i: kategori kilitleme, yetişkin kategorileri, Ayarlar'ı koruma. Çoklu ekran: kanala
+  sağ tık → "Çoklu ekranda aç", 4 pencereye kadar; tıklanan pencerenin sesi gelir.
 - **Kısayollar:** Boşluk/K duraklat · F/F11 veya çift tık tam ekran · Esc çık · Yukarı/Aşağı, PgUp/PgDn kanal ·
   Sol/Sağ sar · Ctrl+Yukarı/Aşağı, +/−, tekerlek ses · M sessiz · L kanal listesi · Backspace önceki kanal ·
   F5/Ctrl+R listeyi yenile.

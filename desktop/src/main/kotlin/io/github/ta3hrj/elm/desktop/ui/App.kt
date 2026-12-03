@@ -81,9 +81,12 @@ fun App(state: AppState, window: WindowState) {
             when {
                 Vlc.factory == null -> VlcMissing()
                 request != null -> PlayerScreen(state, request, window)
+                state.multiview != null -> MultiViewScreen(state)
                 else -> Shell(state)
             }
             state.dueReminder?.let { ReminderWindow(state, it) }
+            PinRequestDialog(state)
+            ProfileChooser(state)
         }
     }
 }
@@ -93,7 +96,7 @@ private fun Shell(state: AppState) {
     Row(Modifier.fillMaxSize()) {
         NavigationRail(containerColor = Panel) {
             Spacer(Modifier.height(8.dp))
-            Text("ELM", style = MaterialTheme.typography.titleMedium, color = Accent)
+            ProfileSwitcher(state)
             Spacer(Modifier.height(12.dp))
             val hasVod = state.playlist?.isXtream == true || state.content?.let { it.m3uMovies.isNotEmpty() || it.m3uSeries.isNotEmpty() } == true
             RailItem(state, Screen.Live, Icons.Filled.LiveTv, tx("Canlı TV", "Live TV"))
@@ -134,7 +137,7 @@ private fun Shell(state: AppState) {
 private fun RailItem(state: AppState, screen: Screen, icon: ImageVector, label: String) {
     NavigationRailItem(
         selected = state.screen == screen,
-        onClick = { state.screen = screen },
+        onClick = { state.navigate(screen) },
         icon = { Icon(icon, contentDescription = label) },
         label = { Text(label, maxLines = 1) },
     )

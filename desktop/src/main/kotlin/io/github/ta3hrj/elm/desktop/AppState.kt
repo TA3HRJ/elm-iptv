@@ -27,6 +27,9 @@ import io.github.ta3hrj.elm.desktop.data.Reminder
 import io.github.ta3hrj.elm.desktop.data.Recording
 import io.github.ta3hrj.elm.desktop.data.SchedulePlan
 import io.github.ta3hrj.elm.core.StreamRecorder
+import io.github.ta3hrj.elm.desktop.data.Profile
+import io.github.ta3hrj.elm.desktop.data.Personal
+import io.github.ta3hrj.elm.desktop.data.Pin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -84,7 +87,7 @@ class AppState(
         private set
     var screen by mutableStateOf(Screen.Live)
     var content by mutableStateOf<PlaylistContent?>(null)
-        private set
+        internal set
     var guide by mutableStateOf(Guide.EMPTY)
         private set
     /** The guide as downloaded: [guide] is this with the hand-made matches and the time shift. */
@@ -98,11 +101,39 @@ class AppState(
         private set
     var message by mutableStateOf<String?>(null)
     var playing by mutableStateOf<PlayRequest?>(null)
+
+    /** Several channels at once (shown instead of the screens while set; the player still goes on top). */
+    var multiview by mutableStateOf<MultiView?>(null)
+
+    /** Opens the multi-view with [channel] in a new window (or just opens it when it is full). */
+    fun addToMultiView(channel: Channel) {
+        multiview = (multiview ?: MultiView()).add(channel)
+        noteRecent(channel)
+    }
     /** A newer version on the update server that the user has not put off ("Later"), or null. */
     var newVersion by mutableStateOf<String?>(null)
         private set
     var checkingUpdates by mutableStateOf(false)
         private set
+    /** Locked categories may be shown: no PIN set, or it was entered since the app started (or last locked). */
+    var unlocked by mutableStateOf(!Pin.isSet(data.settings))
+        private set
+    /** Something waits for the PIN: run when it is entered right (shown by the app as a dialog). */
+    var pinRequest by mutableStateOf<(() -> Unit)?>(null)
+
+    /** Runs [then] at once when nothing is locked, else after the PIN. */
+    fun askPin(then: () -> Unit) {
+        if (!Pin.isSet(settings) || unlocked) then() else pinRequest = then
+    }
+
+    /** Goes to [target], asking for the PIN first when the screen is protected. */
+    fun navigate(target: Screen) {
+        if (screenNeedsPin(target)) askPin { screen = target } else screen = target
+    }
+
+    /** Ask which profile now (the app just started and the setting says so). */
+    var choosingProfile by mutableStateOf(data.settings.askProfileOnStart && data.profiles.isNotEmpty())
+
     /** A reminder that is showing now ("starts in a minute"), or null. */
     var dueReminder by mutableStateOf<Reminder?>(null)
         private set
@@ -176,6 +207,7 @@ class AppState(
                 favorites = d.favorites - p.id, recent = d.recent - p.id,
                 hiddenChannels = d.hiddenChannels - p.id, hiddenGroups = d.hiddenGroups - p.id, lockedGroups = d.lockedGroups - p.id,
                 lists = d.lists - p.id, watchlist = d.watchlist - p.id, guideLinks = d.guideLinks - p.id,
+                profileData = d.profileData.mapValues { it.value.withoutPlaylist(p.id) },
             )
         }
         content = null
@@ -184,6 +216,7 @@ class AppState(
     }
 
     fun selectPlaylist(p: SavedPlaylist) {
+        multiview = null
         update { it.copy(settings = it.settings.copy(activePlaylistId = p.id)) }
         load(p, refresh = false)
     }
@@ -241,15 +274,31 @@ class AppState(
 
     // ---- Channels ----
 
-    /** Live channels the user may see: adult categories (when the setting says so) and what they hid are left out. */
-    fun visibleChannels(): List<Channel> {
+    /**
+     * Live channels this profile may have in its lists: hidden ones and (by the setting) adult categories are
+     * left out; a kids profile never gets locked or adult categories and only the ones chosen for it.
+     */
+    private fun shownChannels(): List<Channel> {
         val live = content?.live.orEmpty()
         val p = playlist?.id ?: 0
-        return visible(live, data.hiddenChannelsOf(p).toSet(), data.hiddenGroupsOf(p).toSet(), settings.hideAdult)
+        val base = visible(live, data.hiddenChannelsOf(p).toSet(), data.hiddenGroupsOf(p).toSet(), settings.hideAdult || profile.kids)
+        if (!profile.kids) return base
+        val allowed = profile.allowedLive?.toSet()
+        return base.filter { !isGroupLocked(it.group) && (allowed == null || it.group in allowed) }
     }
 
+    /** What can be watched now: [shownChannels] without locked categories until the PIN is entered. */
+    fun visibleChannels(): List<Channel> {
+        val shown = shownChannels()
+        return if (unlocked) shown else shown.filter { !isGroupLocked(it.group) }
+    }
+
+    /** A category that opens only with the PIN: locked by hand, or adult while adult categories are locked. */
+    fun isGroupLocked(name: String): Boolean =
+        Pin.isSet(settings) && (name in data.lockedGroupsOf(playlist?.id ?: 0) || (settings.adultLock && AdultContent.isAdultCategory(name)))
+
     fun groups(): List<ChannelGroup> {
-        val names = sortGroups(visibleChannels().map { it.group }.distinct(), settings.groupSort)
+        val names = sortGroups(shownChannels().map { it.group }.distinct(), settings.groupSort)
         val own = ownLists().map { ChannelGroup.Own(it.name) }
         return listOf(ChannelGroup.Favorites()) + own + listOf(ChannelGroup.Recent(), ChannelGroup.All()) + names.map { ChannelGroup.Category(it) }
     }
@@ -259,7 +308,7 @@ class AppState(
 
     // ---- Own channel lists ----
 
-    fun ownLists(): List<OwnList> = data.listsOf(playlist?.id ?: 0)
+    fun ownLists(): List<OwnList> = me.listsOf(playlist?.id ?: 0)
 
     /** Adds [channel] to the list [name], making the list if there is none by that name. */
     fun addToList(name: String, channel: Channel) = editLists { lists ->
@@ -287,34 +336,34 @@ class AppState(
             if (i < 0 || j !in urls.indices) return urls
             return urls.toMutableList().also { java.util.Collections.swap(it, i, j) }
         }
-        if (listName == null) update { d -> d.copy(favorites = d.favorites + (p to move(d.favoritesOf(p)))) }
+        if (listName == null) updateMe { m -> m.copy(favorites = m.favorites + (p to move(m.favoritesOf(p)))) }
         else editLists { lists -> lists.map { if (it.name == listName) it.copy(channels = move(it.channels)) else it } }
     }
 
     private fun editLists(transform: (List<OwnList>) -> List<OwnList>) {
         val p = playlist?.id ?: return
-        update { d -> d.copy(lists = d.lists + (p to transform(d.listsOf(p)))) }
+        updateMe { m -> m.copy(lists = m.lists + (p to transform(m.listsOf(p)))) }
     }
 
     // ---- Watch later ----
 
     private fun VodItem.watchItem() = WatchItem(if (kind == VodKind.MOVIE) "movie" else "series", providerId)
 
-    fun isWatchLater(item: VodItem) = item.watchItem() in data.watchlistOf(playlist?.id ?: 0)
+    fun isWatchLater(item: VodItem) = item.watchItem() in me.watchlistOf(playlist?.id ?: 0)
 
     fun toggleWatchLater(item: VodItem) {
         val p = playlist?.id ?: return
         val w = item.watchItem()
-        update { d ->
-            val list = d.watchlistOf(p)
-            d.copy(watchlist = d.watchlist + (p to if (w in list) list - w else listOf(w) + list))
+        updateMe { m ->
+            val list = m.watchlistOf(p)
+            m.copy(watchlist = m.watchlist + (p to if (w in list) list - w else listOf(w) + list))
         }
     }
 
     /** Films or series of [items] on the watch-later list, newest first. */
     fun watchLater(items: List<VodItem>): List<VodItem> {
         val byId = items.associateBy { it.watchItem() }
-        return data.watchlistOf(playlist?.id ?: 0).mapNotNull { byId[it] }
+        return me.watchlistOf(playlist?.id ?: 0).mapNotNull { byId[it] }
     }
 
     // ---- Guide matching by hand ----
@@ -330,6 +379,99 @@ class AppState(
             d.copy(guideLinks = d.guideLinks + (p to if (key == null) links - channel.streamUrl else links + (channel.streamUrl to key)))
         }
         reloadGuide()
+    }
+
+    // ---- Profiles ----
+
+    val profile: Profile get() = data.profiles.firstOrNull { it.id == settings.activeProfileId } ?: Profile.MAIN
+
+    /** What belongs to the active profile. */
+    private val me: Personal get() = data.personal(profile.id)
+
+    private fun updateMe(transform: (Personal) -> Personal) {
+        val id = profile.id
+        update { d -> d.withPersonal(id, transform(d.personal(id))) }
+    }
+
+    fun profiles(): List<Profile> = listOf(Profile.MAIN) + data.profiles
+
+    /** Leaving a kids profile for another one needs the PIN (when one is set and it was not entered). */
+    fun needsPinToSwitch(target: Profile): Boolean = profile.kids && !target.kids && Pin.isSet(settings) && !unlocked
+
+    fun switchProfile(target: Profile) {
+        choosingProfile = false
+        if (target.id == profile.id) return
+        update { d -> d.copy(settings = d.settings.copy(activeProfileId = target.id)) }
+        // A kids profile starts locked again.
+        if (target.kids) lockNow()
+        if (screen == Screen.Settings || screen == Screen.Playlists) screen = Screen.Live
+        message = tx("Profil: ", "Profile: ") + target.displayName
+    }
+
+    fun saveProfile(p: Profile) {
+        if (p.id == Profile.MAIN_ID) return
+        update { d ->
+            if (d.profiles.any { it.id == p.id }) d.copy(profiles = d.profiles.map { if (it.id == p.id) p else it })
+            else d.copy(profiles = d.profiles + p.copy(id = maxOf(Profile.MAIN_ID, d.profiles.maxOfOrNull { it.id } ?: 0) + 1))
+        }
+    }
+
+    /** Deletes a profile with its favorites, lists and history; the main profile takes over if it was active. */
+    fun deleteProfile(p: Profile) {
+        if (p.id == Profile.MAIN_ID) return
+        update { d ->
+            d.copy(
+                profiles = d.profiles.filter { it.id != p.id },
+                profileData = d.profileData - p.id,
+                settings = if (d.settings.activeProfileId == p.id) d.settings.copy(activeProfileId = Profile.MAIN_ID) else d.settings,
+            )
+        }
+    }
+
+    // ---- Parental PIN ----
+
+    /** Screens that need the PIN now: Settings and Playlists when protected (always in a kids profile). */
+    fun screenNeedsPin(target: Screen): Boolean =
+        Pin.isSet(settings) && !unlocked && (target == Screen.Settings || target == Screen.Playlists) && (settings.protectSettings || profile.kids)
+
+    /** Checks the PIN; right opens locked things until [lockNow]. Returns null when right, else what to say. */
+    fun enterPin(pin: String): String? {
+        val now = System.currentTimeMillis()
+        val waiting = Pin.waitMs(settings, now)
+        if (waiting > 0) return tx("Çok fazla yanlış deneme. ${waiting / 1000 + 1} sn bekleyin.", "Too many wrong tries. Wait ${waiting / 1000 + 1} s.")
+        val check = Pin.check(settings, pin, now)
+        update { d -> d.copy(settings = check.settings) }
+        if (check.ok) {
+            unlocked = true
+            return null
+        }
+        val wait = Pin.waitMs(check.settings, now)
+        return if (wait > 0) tx("PIN yanlış. ${wait / 1000} sn bekleyin.", "Wrong PIN. Wait ${wait / 1000} s.") else tx("PIN yanlış.", "Wrong PIN.")
+    }
+
+    fun setPin(pin: String) {
+        update { d -> d.copy(settings = Pin.set(d.settings, pin)) }
+        unlocked = true
+        message = tx("PIN kaydedildi.", "PIN saved.")
+    }
+
+    fun clearPin() {
+        update { d -> d.copy(settings = Pin.clear(d.settings)) }
+        unlocked = true
+        message = tx("PIN kaldırıldı.", "PIN removed.")
+    }
+
+    /** Closes locked categories (and protected screens) again. */
+    fun lockNow() {
+        if (Pin.isSet(settings)) unlocked = false
+    }
+
+    fun lockGroup(name: String) = editLocked { it + name }
+    fun unlockGroup(name: String) = editLocked { it - name }
+
+    private fun editLocked(transform: (List<String>) -> List<String>) {
+        val p = playlist?.id ?: return
+        update { d -> d.copy(lockedGroups = d.lockedGroups + (p to transform(d.lockedGroupsOf(p)).distinct())) }
     }
 
     // ---- Reminders ----
@@ -472,7 +614,7 @@ class AppState(
             message = tx("Kayıt dosyası bulunamadı: ", "Recording file not found: ") + r.file
             return
         }
-        playing = PlayRequest(title = r.title, url = file.absolutePath, userAgent = "", live = false, resumeKey = file.absolutePath, startMs = data.resume[file.absolutePath] ?: 0)
+        playing = PlayRequest(title = r.title, url = file.absolutePath, userAgent = "", live = false, resumeKey = file.absolutePath, startMs = resumeOf(file.absolutePath) ?: 0)
     }
 
     fun openRecordingsFolder() {
@@ -516,10 +658,10 @@ class AppState(
         val visible = visibleChannels()
         val p = playlist?.id ?: 0
         val list = when (group) {
-            is ChannelGroup.Favorites -> byUrl(visible, data.favoritesOf(p))
-            is ChannelGroup.Recent -> byUrl(visible, data.recentOf(p))
+            is ChannelGroup.Favorites -> byUrl(visible, me.favoritesOf(p))
+            is ChannelGroup.Recent -> byUrl(visible, me.recentOf(p))
             is ChannelGroup.All -> sorted(visible)
-            is ChannelGroup.Category -> sorted(visible.filter { it.group == group.name })
+            is ChannelGroup.Category -> if (!unlocked && isGroupLocked(group.name)) emptyList() else sorted(shownChannels().filter { it.group == group.name })
             is ChannelGroup.Own -> byUrl(visible, ownLists().firstOrNull { it.name == group.name }?.channels.orEmpty())
         }
         return filter(list, query) { it.name }
@@ -530,14 +672,14 @@ class AppState(
         return urls.mapNotNull { byUrl[it] }
     }
 
-    fun isFavorite(channel: Channel) = channel.streamUrl in data.favoritesOf(playlist?.id ?: 0)
+    fun isFavorite(channel: Channel) = channel.streamUrl in me.favoritesOf(playlist?.id ?: 0)
 
     fun toggleFavorite(channel: Channel) {
         val p = playlist?.id ?: return
-        update { d ->
-            val list = d.favoritesOf(p)
+        updateMe { m ->
+            val list = m.favoritesOf(p)
             val next = if (channel.streamUrl in list) list - channel.streamUrl else list + channel.streamUrl
-            d.copy(favorites = d.favorites + (p to next))
+            m.copy(favorites = m.favorites + (p to next))
         }
     }
 
@@ -557,7 +699,7 @@ class AppState(
 
     fun noteRecent(channel: Channel) {
         val p = playlist?.id ?: return
-        update { d -> d.copy(recent = d.recent + (p to (listOf(channel.streamUrl) + (d.recentOf(p) - channel.streamUrl)).take(RECENT_MAX))) }
+        updateMe { m -> m.copy(recent = m.recent + (p to (listOf(channel.streamUrl) + (m.recentOf(p) - channel.streamUrl)).take(RECENT_MAX))) }
     }
 
     /** A past programme from the archive, when the channel has one and the programme is still in it. */
@@ -577,7 +719,7 @@ class AppState(
     fun playMovie(item: VodItem) {
         val p = playlist ?: return
         val url = catalog.movieUrl(p, item)
-        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url, startMs = data.resume[url] ?: 0)
+        playing = PlayRequest(title = item.name, url = url, userAgent = catalog.userAgent(p), live = false, resumeKey = url, startMs = resumeOf(url) ?: 0)
     }
 
     fun playEpisode(series: VodItem, episode: io.github.ta3hrj.elm.core.Episode) {
@@ -590,18 +732,21 @@ class AppState(
             userAgent = catalog.userAgent(p),
             live = false,
             resumeKey = url,
-            startMs = data.resume[url] ?: 0,
+            startMs = resumeOf(url) ?: 0,
         )
     }
 
     /** Remembers where a film stopped; near the end it counts as watched and starts from the beginning next time. */
     fun saveResume(key: String, positionMs: Long, lengthMs: Long) {
         val finished = lengthMs > 0 && positionMs > lengthMs - 120_000
-        update { d ->
-            val resume = if (finished || positionMs < 30_000) d.resume - key else d.resume + (key to positionMs)
-            d.copy(resume = if (resume.size > RESUME_MAX) resume.entries.toList().takeLast(RESUME_MAX).associate { it.toPair() } else resume)
+        updateMe { m ->
+            val resume = if (finished || positionMs < 30_000) m.resume - key else m.resume + (key to positionMs)
+            m.copy(resume = if (resume.size > RESUME_MAX) resume.entries.toList().takeLast(RESUME_MAX).associate { it.toPair() } else resume)
         }
     }
+
+    /** Where this profile stopped the film or episode at [url], if it did. */
+    fun resumeOf(url: String): Long? = me.resume[url]
 
     suspend fun seriesInfo(item: VodItem) = withContext(Dispatchers.IO) {
         catalog.seriesInfo(playlist ?: error("no playlist"), item, content ?: error("no content"))
@@ -611,7 +756,16 @@ class AppState(
 
     fun vodCategories(items: List<VodItem>): List<String> {
         val names = items.map { it.category }.distinct()
-        return if (settings.hideAdult) names.filter { !AdultContent.isAdultCategory(it) } else names
+        val shown = if (settings.hideAdult || profile.kids) names.filter { !AdultContent.isAdultCategory(it) } else names
+        if (!profile.kids) return shown
+        val allowed = (if (items.firstOrNull()?.kind == VodKind.SERIES) profile.allowedSeries else profile.allowedMovies)?.toSet()
+        return if (allowed == null) shown else shown.filter { it in allowed }
+    }
+
+    /** Films or series this profile may see (for search). */
+    fun allowedVod(items: List<VodItem>): List<VodItem> {
+        val categories = vodCategories(items).toSet()
+        return items.filter { it.category in categories }
     }
 
     // ---- New versions ----

@@ -80,8 +80,8 @@ fun SearchScreen(state: AppState) {
             return@Column
         }
         val channels = AppState.filter(state.visibleChannels(), query) { it.name }.take(100)
-        val movies = AppState.filter(state.movies.orEmpty(), query) { it.name }.take(60)
-        val series = AppState.filter(state.series.orEmpty(), query) { it.name }.take(60)
+        val movies = AppState.filter(state.allowedVod(state.movies.orEmpty()), query) { it.name }.take(60)
+        val series = AppState.filter(state.allowedVod(state.series.orEmpty()), query) { it.name }.take(60)
         val now = rememberNow()
         // Programme titles from three letters on: shorter matches nearly everything.
         val programmes = if (query.trim().length >= 3) state.searchProgrammes(query, now) else emptyList()
@@ -291,6 +291,7 @@ fun SettingsScreen(state: AppState) {
             }
         }
         HiddenSetting(state)
+        LockAndProfileSettings(state)
         Setting(
             tx("\"Orada mısınız?\"", "\"Are you still there?\""),
             tx("Bu kadar süre klavyeye veya fareye dokunulmazsa sorulur; cevap gelmezse yayın durur.", "Asked after this long without the keyboard or mouse; with no answer the stream stops."),

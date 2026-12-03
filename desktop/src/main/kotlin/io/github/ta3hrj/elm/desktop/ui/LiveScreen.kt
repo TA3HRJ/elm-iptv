@@ -93,14 +93,30 @@ fun LiveScreen(state: AppState) {
             LazyColumn(state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp)) {
                 items(groups, key = { it.key }) { g ->
                     val count = if (g is ChannelGroup.Category) null else state.channels(g).size
+                    val locked = g is ChannelGroup.Category && state.isGroupLocked(g.name)
                     val row = @Composable {
-                        GroupRow(g.title, count, selected = g.key == group?.key) {
-                            selectedKey = g.key
-                            query = ""
+                        GroupRow((if (locked) "🔒 " else "") + g.title, count, selected = g.key == group?.key) {
+                            val open = {
+                                selectedKey = g.key
+                                query = ""
+                            }
+                            if (locked) state.askPin(open) else open()
                         }
                     }
                     when (g) {
-                        is ChannelGroup.Category -> ContextMenuArea(items = { listOf(ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.hideGroup(g.name) }) }) { row() }
+                        is ChannelGroup.Category -> ContextMenuArea(items = {
+                            listOfNotNull(
+                                ContextMenuItem(tx("Kategoriyi gizle", "Hide the category")) { state.askPin { state.hideGroup(g.name) } },
+                                when {
+                                    state.profile.kids -> null
+                                    g.name in state.data.lockedGroupsOf(state.playlist?.id ?: 0) ->
+                                        ContextMenuItem(tx("Kategori kilidini kaldır", "Unlock the category")) { state.askPin { state.unlockGroup(g.name) } }
+                                    io.github.ta3hrj.elm.desktop.data.Pin.isSet(state.settings) ->
+                                        ContextMenuItem(tx("Kategoriyi kilitle", "Lock the category")) { state.lockGroup(g.name) }
+                                    else -> ContextMenuItem(tx("Kategoriyi kilitle (önce Ayarlar'da PIN)", "Lock the category (set a PIN in Settings first)")) { state.navigate(io.github.ta3hrj.elm.desktop.Screen.Settings) }
+                                },
+                            )
+                        }) { row() }
                         is ChannelGroup.Own -> ContextMenuArea(items = {
                             listOf(
                                 ContextMenuItem(tx("Yeniden adlandır…", "Rename…")) { renaming = g.name },
@@ -128,6 +144,7 @@ fun LiveScreen(state: AppState) {
                 EmptyNote(
                     when {
                         query.isNotBlank() -> tx("\"$query\" ile eşleşen kanal yok.", "No channels match \"$query\".")
+                        group is ChannelGroup.Category && state.isGroupLocked(group.name) && !state.unlocked -> tx("🔒 Bu kategori kilitli. Açmak için tıklayıp PIN girin.", "🔒 This category is locked. Click it and enter the PIN.")
                         group is ChannelGroup.Favorites -> tx("Henüz favori yok. Bir kanala sağ tıklayıp ekleyin.", "No favorites yet. Right-click a channel to add it.")
                         else -> tx("Bu listede kanal yok.", "No channels in this list.")
                     },
@@ -150,6 +167,7 @@ fun LiveScreen(state: AppState) {
                                     add(ContextMenuItem(tx("Yukarı taşı", "Move up")) { state.moveInList(listName, channel, -1) })
                                     add(ContextMenuItem(tx("Aşağı taşı", "Move down")) { state.moveInList(listName, channel, +1) })
                                 }
+                                if (state.multiview?.full != true) add(ContextMenuItem(tx("Çoklu ekranda aç", "Open in multi-view")) { state.addToMultiView(channel) })
                                 add(ContextMenuItem(tx("Şimdi kaydet", "Record now")) { state.recordNow(channel) })
                                 add(ContextMenuItem(tx("Rehberi eşleştir…", "Match the guide…")) { matchFor = channel })
                             }

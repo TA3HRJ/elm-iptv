@@ -171,7 +171,7 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
                 Spacer(Modifier.height(16.dp))
                 if (item.kind == VodKind.MOVIE) {
                     val url = state.playlist?.let { state.catalog.movieUrl(it, item) }
-                    val resume = url?.let { state.data.resume[it] }
+                    val resume = url?.let { state.resumeOf(it) }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(onClick = { state.playMovie(item) }) {
                             Text(if (resume != null) tx("Devam et (${formatTime(resume)})", "Continue (${formatTime(resume)})") else tx("İzle", "Play"))
@@ -197,7 +197,7 @@ fun VodDetail(state: AppState, item: VodItem, onBack: () -> Unit) {
                         Column(Modifier.verticalScroll(rememberScrollState())) {
                             for (ep in episodes) {
                                 val url = state.playlist?.let { state.catalog.episodeUrl(it, ep) }
-                                val resume = url?.let { state.data.resume[it] }
+                                val resume = url?.let { state.resumeOf(it) }
                                 Row(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { state.playEpisode(item, ep) }.padding(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
