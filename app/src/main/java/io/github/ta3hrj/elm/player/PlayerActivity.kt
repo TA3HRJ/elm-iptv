@@ -218,6 +218,8 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        // The small window was closed (its ✕ or swiped away): the player is done, not just hidden.
+        if (inPip) finish()
         unwatchNetwork()
         retryPending = false
         handler.removeCallbacksAndMessages(null)
@@ -1155,6 +1157,7 @@ class PlayerActivity : ComponentActivity() {
         // Some streams only reveal the picture size once the first frame is decoded.
         override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
             if (infoPanel.visibility == View.VISIBLE) updateBadges()
+            if (inPip) updatePipParams()
         }
 
         override fun onPlaybackStateChanged(state: Int) {
@@ -1628,6 +1631,56 @@ class PlayerActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    // ---- Small window (picture-in-picture, phones and tablets) ---------------------------------
+
+    /** The player is in the small window: no buttons, bars or lists, touches belong to the system. */
+    private var inPip = false
+
+    /** Home (or another app) while something plays: it goes on in a small window. Not on the TV. */
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!touchDevice || android.os.Build.VERSION.SDK_INT < 26) return
+        if (player == null || idleStopped || isFinishing) return
+        runCatching { enterPictureInPictureMode(pipParams()) }
+    }
+
+    @androidx.annotation.RequiresApi(26)
+    private fun pipParams(): android.app.PictureInPictureParams {
+        val size = player?.videoSize
+        // Android refuses ratios wider than 2.39:1 or taller than 1:2.39.
+        val ratio = if (size != null && size.width > 0 && size.height > 0) {
+            val r = size.width * size.pixelWidthHeightRatio / size.height
+            android.util.Rational((r.coerceIn(0.42f, 2.39f) * 1000).toInt(), 1000)
+        } else {
+            android.util.Rational(16, 9)
+        }
+        return android.app.PictureInPictureParams.Builder().setAspectRatio(ratio).build()
+    }
+
+    private fun updatePipParams() {
+        if (android.os.Build.VERSION.SDK_INT >= 26) runCatching { setPictureInPictureParams(pipParams()) }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: android.content.res.Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        inPip = isInPictureInPictureMode
+        if (inPip) {
+            closeControls()
+            panelOpen = false
+            menu = null
+            infoPanel.visibility = View.GONE
+            statusText.visibility = View.GONE
+            if (media != null) {
+                playerView.hideController()
+                playerView.useController = false
+            }
+        } else {
+            // Closed rather than opened full again (the order of the calls differs between Android versions).
+            if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) finish()
+            if (media != null) playerView.useController = true
+        }
+    }
+
     // ---- Touch: gestures and on-screen buttons (phones and tablets) ---------------------------
 
     /** A phone or tablet (not a TV): a tap shows the on-screen buttons. */
@@ -1683,6 +1736,7 @@ class PlayerActivity : ComponentActivity() {
     private var touchOnButton = false
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (inPip) return super.dispatchTouchEvent(ev)
         // An open menu or channel list takes touches itself.
         if (panelOpen || menu != null) return super.dispatchTouchEvent(ev)
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {

@@ -2,6 +2,9 @@ package io.github.ta3hrj.elm.player
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,6 +51,8 @@ import io.github.ta3hrj.elm.data.ChannelEntity
 import io.github.ta3hrj.elm.data.ChannelProgramme
 import io.github.ta3hrj.elm.data.ChannelQuery
 import io.github.ta3hrj.elm.ui.ChannelLogo
+import io.github.ta3hrj.elm.ui.LocalFormFactor
+import io.github.ta3hrj.elm.ui.hint
 import io.github.ta3hrj.elm.ui.ListScrollbar
 import io.github.ta3hrj.elm.ui.listItemFocusBorder
 import io.github.ta3hrj.elm.ui.listItemFocusColors
@@ -81,13 +87,20 @@ internal fun ChannelPanel(
         }
     }
 
+    val touch = LocalFormFactor.current.touch
     Box(Modifier.fillMaxSize()) {
+        if (touch) {
+            // A tap beside the list closes it, as Back does.
+            Box(Modifier.fillMaxSize().clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose))
+        }
         Column(
             Modifier
-                .width(600.dp)
+                .widthIn(max = 600.dp)
+                // On a phone a strip of the picture stays beside the list: tapping it closes the list.
+                .fillMaxWidth(if (touch) 0.86f else 1f)
                 .fillMaxHeight()
                 .background(Brush.horizontalGradient(listOf(Color(0xF20B0F15), Color(0xE60B0F15), Color(0x000B0F15))))
-                .padding(start = 32.dp, top = 28.dp, end = 48.dp, bottom = 20.dp)
+                .padding(start = if (touch) 20.dp else 32.dp, top = 28.dp, end = if (touch) 24.dp else 48.dp, bottom = 20.dp)
                 .onPreviewKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                     when (event.key) {
@@ -98,18 +111,20 @@ internal fun ChannelPanel(
                 },
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hasMoreGroups) Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = null, tint = Color(0xFF7FB8FF))
-                Text(
-                    group?.title.orEmpty(),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
-                )
-                if (hasMoreGroups) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = Color(0xFF7FB8FF))
-                Spacer(Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    if (hasMoreGroups) GroupArrow(Icons.AutoMirrored.Filled.KeyboardArrowLeft, tx("Önceki kategori", "Previous category"), touch) { onGroupStep(-1) }
+                    Text(
+                        group?.title.orEmpty(),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).padding(horizontal = 6.dp),
+                    )
+                    if (hasMoreGroups) GroupArrow(Icons.AutoMirrored.Filled.KeyboardArrowRight, tx("Sonraki kategori", "Next category"), touch) { onGroupStep(+1) }
+                }
+                Spacer(Modifier.width(8.dp))
                 Text(tx("${channels.size} kanal", "${channels.size} channels"), color = Color(0xFF9AA4B2), style = MaterialTheme.typography.labelMedium)
             }
             Spacer(Modifier.height(12.dp))
@@ -165,10 +180,26 @@ internal fun ChannelPanel(
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                tx("◀ ▶ kategori  ·  OK: izle  ·  Geri: kapat", "◀ ▶ category  ·  OK: watch  ·  Back: close"),
+                hint(
+                    tx("◀ ▶ kategori  ·  OK: izle  ·  Geri: kapat", "◀ ▶ category  ·  OK: watch  ·  Back: close"),
+                    tx("‹ › kategori  ·  Dokun: izle  ·  Sağdaki boşluk: kapat", "‹ › category  ·  Tap: watch  ·  Space on the right: close"),
+                ),
                 color = Color(0xFF8A94A4),
                 style = MaterialTheme.typography.labelSmall,
             )
         }
+    }
+}
+
+/** The category arrows: what the remote's left/right do; on a phone or tablet a tap does it. */
+@Composable
+private fun GroupArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, touch: Boolean, onClick: () -> Unit) {
+    val tint = Color(0xFF7FB8FF)
+    if (touch) {
+        Box(Modifier.size(44.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(32.dp))
+        }
+    } else {
+        Icon(icon, contentDescription = null, tint = tint)
     }
 }
