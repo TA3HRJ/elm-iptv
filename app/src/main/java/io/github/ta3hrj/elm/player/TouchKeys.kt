@@ -12,7 +12,7 @@ import kotlin.math.abs
  * into the key it stands for and goes the same way a key press goes (sleep timer, "Are you still there?",
  * channel list): nothing is handled twice and the remote keeps working as before.
  *
- * - tap: OK (what is on; again: the channel list)
+ * - tap: shows or hides the on-screen buttons ([LiveTouchControls]), which do what the remote's keys do
  * - swipe up / down: next / previous channel (Down / Up on the remote)
  * - swipe right / left: forward / back in the live buffer (Right / Left)
  * - long press or double tap: the options (Menu)
@@ -40,10 +40,10 @@ internal object TouchKeys {
     }
 
     /**
-     * A detector that presses keys on [activity]. With [swipesAndTaps] false (films, which have the on-screen
-     * controls) only the long press is taken, for the options.
+     * A detector that presses keys on [activity]; a single tap calls [onTap]. With [swipesAndTaps] false (films,
+     * which have the player's own controls) only the long press is taken, for the options.
      */
-    fun detector(context: Context, activity: Activity, swipesAndTaps: () -> Boolean): GestureDetector {
+    fun detector(context: Context, activity: Activity, onTap: () -> Unit, swipesAndTaps: () -> Boolean): GestureDetector {
         val density = context.resources.displayMetrics.density
         return GestureDetector(
             context,
@@ -52,7 +52,7 @@ internal object TouchKeys {
 
                 override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                     if (!swipesAndTaps()) return false
-                    press(activity, KeyEvent.KEYCODE_DPAD_CENTER)
+                    onTap()
                     return true
                 }
 

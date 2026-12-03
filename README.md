@@ -219,9 +219,11 @@ Xtream Codes bilgilerini veya M3U bağlantısını kullanırsınız.
   (Media3 1.11 ve güncel AndroidX Android 6 istiyor).
 - **Telefon ve tablet (aynı APK):** Android 6.0+ telefon ve tabletler. Düğmeler ve listeler dokunmayla çalışır
   (dokun: seç/aç, basılı tut: menü). Dar ekranda ana sayfa tek sütundur: önce kategoriler, dokununca kanallar
-  (Geri veya "‹ kategori" ile dönülür). Oynatıcıda yukarı/aşağı kaydırma kanal değiştirir, sola/sağa kaydırma
-  sarar veya panelleri açar, dokunmak OK, basılı tutmak veya çift dokunmak menüdür. Kanal sırası ▲ ▼ düğmeleriyle
-  değiştirilir. Arayüz kumanda öncelikli kaldı; bazı ekranlar telefonda sıkışık görünebilir.
+  (Geri veya "‹ kategori" ile dönülür). Canlı yayında görüntüye dokunmak ekran düğmelerini açar: geri, önceki
+  kanal, kanal listesi, seçenekler, ▲ ▼ kanal, 10 sn geri/ileri ve duraklat (4 sn dokunulmazsa kaybolur, duraklatınca
+  kalır). Yukarı/aşağı kaydırma kanal değiştirir, sola/sağa kaydırma sarar, basılı tutmak veya çift dokunmak
+  menüdür. Film ve bölümlerde oynatıcının kendi düğmelerinin üstünde geri ve seçenekler düğmesi vardır. TV'de
+  hiçbir şey değişmez. Kanal sırası ▲ ▼ düğmeleriyle değiştirilir. Arayüz kumanda öncelikli kaldı; bazı ekranlar telefonda sıkışık görünebilir.
 - **Windows ve Linux (masaüstü):** Windows 10/11 (64 bit) ve 64 bit Linux. Bilgisayarda **VLC 3** kurulu olmalı
   (yayınları VLC oynatır); yoksa uygulama indirme sayfasını gösterir. Ayrıntılar aşağıda.
 - **Önerilen donanım:** 4K yayın için 4K destekli cihaz. AC3 / E-AC3 / DTS ses, cihaz çözemezse yazılımla çözülür.

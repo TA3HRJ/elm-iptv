@@ -60,6 +60,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -68,6 +69,7 @@ import androidx.media3.ui.SubtitleView
 import coil.load
 import io.github.ta3hrj.elm.data.SubtitleStyles
 import io.github.ta3hrj.elm.ui.AppTheme
+import io.github.ta3hrj.elm.ui.FormFactor
 import io.github.ta3hrj.elm.ui.DialogOption
 import io.github.ta3hrj.elm.ui.OptionsDialog
 import kotlinx.coroutines.launch
@@ -168,6 +170,7 @@ class PlayerActivity : ComponentActivity() {
             playerView.controllerShowTimeoutMs = 4_000
             playerView.setShowNextButton(false)
             playerView.setShowPreviousButton(false)
+            playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { controlsShown = it == View.VISIBLE })
             playerView.isFocusable = true
             playerView.requestFocus()
             lifecycleScope.launch {
@@ -338,13 +341,13 @@ class PlayerActivity : ComponentActivity() {
     // ---- Live pause / rewind ---------------------------------------------------------------
 
     /** When live playback was paused (0 = not paused). */
-    private var livePausedAt = 0L
+    private var livePausedAt by mutableLongStateOf(0L)
     private val pauseTicker = object : Runnable {
         override fun run() {
             if (livePausedAt == 0L) return
             val seconds = (System.currentTimeMillis() - livePausedAt) / 1000
             showStatus(tx("⏸ Duraklatıldı · %d:%02d", "⏸ Paused · %d:%02d").format(seconds / 60, seconds % 60) +
-                tx("\nOK veya Oynat: devam", "\nOK or Play: resume"))
+                if (touchDevice) tx("\n▶ ile devam", "\n▶ to resume") else tx("\nOK veya Oynat: devam", "\nOK or Play: resume"))
             handler.postDelayed(this, 1_000)
         }
     }
@@ -1292,9 +1295,16 @@ class PlayerActivity : ComponentActivity() {
         infoGroup.text = channel.groupTitle
         showLogo(channel.logo)
         updateBadges()
-        infoPanel.visibility = View.VISIBLE
+        controlsTitle = "${channel.number}  ${channel.name}"
+        controlsNow = ""
         handler.removeCallbacks(hideInfo)
-        handler.postDelayed(hideInfo, INFO_TIMEOUT_MS)
+        if (touchDevice && controlsShown) {
+            // The on-screen buttons show the name and programme themselves; the bar would lie under them.
+            infoPanel.visibility = View.GONE
+        } else {
+            infoPanel.visibility = View.VISIBLE
+            handler.postDelayed(hideInfo, INFO_TIMEOUT_MS)
+        }
 
         infoJob?.cancel()
         infoJob = lifecycleScope.launch {
@@ -1311,6 +1321,7 @@ class PlayerActivity : ComponentActivity() {
                 infoProgress.progress = (((now - current.start).toDouble() / (current.stop - current.start)) * 1000)
                     .toInt().coerceIn(0, 1000)
                 infoProgress.visibility = View.VISIBLE
+                controlsNow = "${timeRange(current.start, current.stop)}   ${current.title}"
             } else {
                 infoNow.text = if (upcoming.isEmpty()) tx("Rehber bilgisi yok", "No guide data") else ""
                 infoNow.visibility = if (upcoming.isEmpty()) View.VISIBLE else View.GONE
@@ -1458,7 +1469,15 @@ class PlayerActivity : ComponentActivity() {
             background = rounded(0xCC1B2230.toInt())
             visibility = View.GONE
         }
-        root.addView(statusText, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        // Phones and tablets: below the middle, where the on-screen buttons are not.
+        root.addView(
+            statusText,
+            if (touchDevice) {
+                FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(48) }
+            } else {
+                FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER)
+            },
+        )
 
         idleTitle = TextView(this).apply {
             setTextColor(Color.WHITE)
@@ -1577,6 +1596,13 @@ class PlayerActivity : ComponentActivity() {
             ComposeView(this).apply {
                 setContent {
                     AppTheme {
+                        if (touchDevice && controlsShown && !panelOpen && menu == null) {
+                            if (media == null) {
+                                LiveTouchControls(controlsTitle, controlsNow, paused = livePausedAt > 0, actions = liveTouchActions)
+                            } else {
+                                MediaTouchControls(back = { onBackPressedDispatcher.onBackPressed() }, options = ::showOptions)
+                            }
+                        }
                         if (panelOpen) {
                             ChannelPanel(
                                 group = panelGroups.getOrNull(panelIndex),
@@ -1602,21 +1628,74 @@ class PlayerActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    // ---- Touch: gestures and on-screen buttons (phones and tablets) ---------------------------
+
+    /** A phone or tablet (not a TV): a tap shows the on-screen buttons. */
+    private val touchDevice by lazy { FormFactor.isTouchDevice(this) }
+    /** The on-screen buttons are showing (live: ours; films: the player's own, with ours above them). */
+    private var controlsShown by mutableStateOf(false)
+    /** The channel and what is on, shown in the live buttons' top bar instead of the info bar. */
+    private var controlsTitle by mutableStateOf("")
+    private var controlsNow by mutableStateOf("")
+    /** While live TV is paused the buttons stay, so ▶ is at hand. */
+    private val hideControls = Runnable { if (livePausedAt == 0L) controlsShown = false else showControls() }
+
+    /** Shows the live buttons, or keeps them a little longer after one was used. */
+    private fun showControls() {
+        controlsShown = true
+        handler.removeCallbacks(hideControls)
+        handler.postDelayed(hideControls, CONTROLS_TIMEOUT_MS)
+    }
+
+    private fun toggleControls() {
+        if (controlsShown) {
+            handler.removeCallbacks(hideControls)
+            controlsShown = false
+        } else {
+            showControls()
+            showInfo()
+        }
+    }
+
+    private fun closeControls() {
+        handler.removeCallbacks(hideControls)
+        controlsShown = false
+    }
+
+    /** The buttons do what the remote's keys do; each use keeps them on screen. */
+    private val liveTouchActions by lazy {
+        LiveTouchActions(
+            back = { onBackPressedDispatcher.onBackPressed() },
+            previousChannel = { goToPreviousChannel(); showControls() },
+            channelList = { closeControls(); openChannelPanel() },
+            options = { closeControls(); showOptions() },
+            zap = { delta -> switchChannel(delta); showControls() },
+            seek = { direction -> liveSeek(direction * LIVE_SEEK_MS); showControls() },
+            playPause = { togglePause(); showControls() },
+        )
+    }
+
     /** Gestures on phones and tablets, turned into remote keys (see [TouchKeys]). */
-    private val touch by lazy { TouchKeys.detector(this, this) { media == null } }
+    private val touch by lazy { TouchKeys.detector(this, this, onTap = ::toggleControls) { media == null } }
     /** A touch that answered a timer question: the rest of it (move, release) does nothing else. */
     private var swallowTouch = false
+    /** A live touch that started on an on-screen button: the rest of it goes to the button, not the gestures. */
+    private var touchOnButton = false
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
         // An open menu or channel list takes touches itself.
         if (panelOpen || menu != null) return super.dispatchTouchEvent(ev)
         if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
-            // Films: a touch is someone at the screen, like a key press for the timers ("Are you still there?").
-            swallowTouch = media != null && interceptTimers(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_UNKNOWN))
+            // A touch is someone at the screen, like a key press for the timers ("Are you still there?").
+            swallowTouch = interceptTimers(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_UNKNOWN))
+            // Above the picture only the buttons take touches; a touch beside them is a gesture.
+            touchOnButton = !swallowTouch && media == null && controlsShown && super.dispatchTouchEvent(ev)
+            if (touchOnButton) return true
         }
         if (swallowTouch) return true
+        if (touchOnButton) return super.dispatchTouchEvent(ev)
         val handled = touch.onTouchEvent(ev)
-        // Live channels have no on-screen controls: every gesture is a key. Films keep their controls.
+        // Live channels: every other touch is a gesture. Films keep the player's own controls.
         if (media == null) return true
         return super.dispatchTouchEvent(ev) || handled
     }
@@ -1672,6 +1751,8 @@ class PlayerActivity : ComponentActivity() {
             }
         }
         private const val NUMBER_ENTRY_TIMEOUT_MS = 1_800L
+        /** The live on-screen buttons go away after this long without a touch. */
+        private const val CONTROLS_TIMEOUT_MS = 4_000L
         private const val PREF_RESIZE_MODE = "resize_mode"
         private const val LIVE_SEEK_MS = 10_000L
 
